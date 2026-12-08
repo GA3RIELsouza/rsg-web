@@ -63,6 +63,17 @@ Goal: Best-in-class local development workflow and `curl`/automation interoperab
 - [x] Dev HUD upgrades: click-to-inspect stage node picker, `720p` HD vs `1080p` FHD resolution switcher, and live transaction/commit counter
 - [x] Zero-config local preview starter / CLI (`rsg-web preview`) for existing RSG 2.0 repositories
 
+## Phase 6 — Strict ECP Wire-Format Parity (Next Priority)
+
+Goal: Make the opt-in localhost ECP bridge 100% drop-in compatible at the HTTP header, route, status code, and XML schema level with existing device automation scripts and tooling (strictly clean-room with neutral `rsg-web` metadata values).
+
+- [ ] `GET /query/app-ui`: return standard `<app-ui><status>OK</status><topscreen><plugin id="dev" name="..." /><screen type="SGScreen" focused="...">...</screen></topscreen></app-ui>` XML serialized from the live `DomTreeHost` tree with SceneGraph node names (`Rectangle`, `Label`, `Poster`, `LayoutGroup`, `MaskGroup`, `RenderableNode`), `bounds="{x, y, w, h}"`, `translation="{x, y}"`, `children`, `index`, `focused`, `focusable`, `color`, `uri`, `text`, and `loadStatus` attributes (retaining `/query/scenegraph` as an alias/helper)
+- [ ] Exact ECP HTTP wire conventions: `Content-Type: text/xml; charset="utf-8"` on XML responses, `ui-location="dev"` on `<active-app><app ...>`, empty bodies on `POST` key/launch and `400` invalid-key responses, and `404` on unknown `/query/*` endpoints instead of falling through to Vite's SPA `index.html`
+- [ ] Complete clean-room `<device-info>` XML schema parity (neutral `rsg-web` values covering standard device/display/capability tags such as `<is-tv>`, `<is-stick>`, `<screen-size>`, `<ui-resolution>`, `<power-mode>`, `<supports-ethernet>`, `<developer-enabled>`, `<software-version>`, `<software-build>`, `<locale>`, `<country>`, `<time-zone>`)
+- [ ] Strict ECP mode option vs dev JSON negotiation (`Accept: application/json` / `?format=json`) so automation clients expecting unconditional XML match hardware behavior 1:1
+- [ ] Optional localhost-only screenshot capture parity (`/plugin_inspect` + `/pkgs/dev.jpg` / PNG+JPEG raster snapshot hook alongside `/query/screenshot`) so existing hardware capture scripts can target `rsg-web` without modification
+- [ ] Wire-format parity test suite verifying exact status codes, headers, XML element/attribute schemas, and unknown-route `404` handling
+
 ## Release — `v0.1.0` Public Launch
 
 - [ ] Verify green GitHub Actions across Node 20/22 + Ubuntu Playwright visual regression

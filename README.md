@@ -75,7 +75,7 @@ To update Playwright golden 1920×1080 snapshots after intentional visual change
 
 ## Roadmap
 
-See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–5 complete; `v0.1.0` public release next).
+See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–5 complete; Phase 6 strict ECP wire-format parity next before `v0.1.0`).
 
 ## License
 
