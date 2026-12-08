@@ -9,7 +9,11 @@ import { makeStructuredDataHandler } from "@roku-sdk/ts-core";
 
 import { attachDevHud, type DevHudHandle, type DevHudOptions } from "./hud";
 import { createStringInterner } from "./interner";
-import { installRuntimeShims, type RuntimeShimOptions } from "./runtime/shims";
+import {
+  installRuntimeShims,
+  updateRuntimeResolution,
+  type RuntimeShimOptions,
+} from "./runtime/shims";
 import { createStage, type StageHandle, type StageOptions } from "./stage";
 import { createBrowserTransactionApi } from "./transaction";
 import { createDomTreeHost, type DomTreeHost } from "./treeApi";
@@ -49,6 +53,12 @@ export function mountRsgApp(
   const outgoingSDApi = makeStructuredDataHandler();
 
   const stage = createStage(options.container, options.stage);
+  if (
+    (options.stage?.width !== undefined || options.stage?.height !== undefined) &&
+    options.runtime?.deviceInfo?.videoMode === undefined
+  ) {
+    updateRuntimeResolution(stage.width, stage.height);
+  }
   const host = createDomTreeHost(stage.root, incomingSDApi, outgoingSDApi, {
     stage: stage.stage,
     stageWidth: stage.width,
@@ -56,6 +66,10 @@ export function mountRsgApp(
     pkgBaseUrl: options.pkgBaseUrl,
     defaultFontFamily: stage.fontFamily,
     onModalOpenChange: options.onModalOpenChange,
+  });
+
+  const unsubscribeResolution = stage.onResolutionChange((w, h) => {
+    host.setStageSize(w, h);
   });
 
   const hud = options.hud
@@ -117,6 +131,7 @@ export function mountRsgApp(
         docFonts.removeEventListener("loadingdone", onFontsLoaded);
       }
       hud?.destroy();
+      unsubscribeResolution();
       disposeSolid();
       host.dispose();
       stage.destroy();

@@ -17,6 +17,7 @@ export type VideoPlaybackState =
 export interface VideoController {
   syncVideoNode: (node: HostNode) => void;
   removeVideoNode: (node: HostNode) => void;
+  setStageSize: (width: number, height: number) => void;
   dispose: () => void;
 }
 
@@ -390,8 +391,8 @@ export function createVideoController(
   dispatchFieldChange: VideoFieldDispatcher,
   options: { stageWidth?: number; stageHeight?: number } = {}
 ): VideoController {
-  const stageWidth = options.stageWidth ?? DEFAULT_STAGE_WIDTH;
-  const stageHeight = options.stageHeight ?? DEFAULT_STAGE_HEIGHT;
+  let stageWidth = options.stageWidth ?? DEFAULT_STAGE_WIDTH;
+  let stageHeight = options.stageHeight ?? DEFAULT_STAGE_HEIGHT;
   const instances = new Map<object, ActiveVideo>();
 
   const stopTimer = (entry: ActiveVideo) => {
@@ -812,6 +813,14 @@ export function createVideoController(
   return {
     syncVideoNode,
     removeVideoNode,
+    setStageSize: (width: number, height: number) => {
+      if (Number.isFinite(width) && width > 0) {
+        stageWidth = width;
+      }
+      if (Number.isFinite(height) && height > 0) {
+        stageHeight = height;
+      }
+    },
     dispose,
   };
 }

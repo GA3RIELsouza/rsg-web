@@ -43,6 +43,13 @@ export interface DomTreeHostOptions {
   onModalOpenChange?: (isOpen: boolean) => void;
 }
 
+export interface DomTreeHostStats {
+  commitCount: number;
+  lastBatchOps: number;
+  lastDirtyNodes: number;
+  nodeCount: number;
+}
+
 export interface DomTreeHost {
   anchorNode: AnchorNode;
   anchorNodeRef: AnNodeRef;
@@ -51,8 +58,11 @@ export interface DomTreeHost {
   setFieldChangeHandler: (handler: NodeFieldChangeEvent) => void;
   commitTransaction: () => void;
   resyncAll: () => void;
+  setStageSize: (width: number, height: number) => void;
+  getStats: () => DomTreeHostStats;
   onCommit: (listener: () => void) => () => void;
   getNode: (ref: object) => HostNode | undefined;
+  getNodeByElement: (element: HTMLElement) => HostNode | undefined;
   findNodeById: (id: string) => HostNode | undefined;
   dispatchFieldChange: (nodeRef: TmNodeRef, fieldName: string, value: unknown) => boolean;
   isModalOpen: () => boolean;
@@ -119,6 +129,7 @@ export function createDomTreeHost(
   };
 
   const nodes = new Map<object, HostNode>([[anchorNodeRef, rootNode]]);
+  const elementToNode = new WeakMap<HTMLElement, HostNode>([[stageRoot, rootNode]]);
   const observedFields = new Map<TmNodeRef, Set<string>>();
   // Maps referenced metadata nodes (e.g., font, effect, dialog) to visual/modal nodes using them.
   const refDependents = new Map<object, Set<HostNode>>();
@@ -126,6 +137,9 @@ export function createDomTreeHost(
   let queuedOps: Array<() => void> = [];
   const dirtyNodes = new Set<HostNode>();
   const commitListeners = new Set<() => void>();
+  let commitCount = 0;
+  let lastBatchOps = 0;
+  let lastDirtyNodes = 0;
   let disposed = false;
 
   const queueOp = (op: () => void) => {
@@ -358,6 +372,7 @@ export function createDomTreeHost(
   const flushDirtyNodes = () => {
     const toSync = Array.from(dirtyNodes);
     dirtyNodes.clear();
+    lastDirtyNodes = toSync.length;
 
     const layoutGroups: HostNode[] = [];
     const maskGroups: HostNode[] = [];
@@ -423,11 +438,24 @@ export function createDomTreeHost(
     }
     const ops = queuedOps;
     queuedOps = [];
+    commitCount++;
+    lastBatchOps = ops.length;
     for (const op of ops) {
       op();
     }
 
     flushDirtyNodes();
+  };
+
+  const setStageSize = (width: number, height: number) => {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+      return;
+    }
+    syncContext.stageWidth = width;
+    syncContext.stageHeight = height;
+    boundingTrackerContext.stageWidth = width;
+    boundingTrackerContext.stageHeight = height;
+    videoController.setStageSize(width, height);
   };
 
   const resyncAll = () => {
@@ -496,6 +524,9 @@ export function createDomTreeHost(
       queueOp(() => {
         const hostNode = createHostNode(nodeRef, tag, doc);
         nodes.set(nodeRef, hostNode);
+        if (hostNode.element) {
+          elementToNode.set(hostNode.element, hostNode);
+        }
         dirtyNodes.add(hostNode);
       });
       return nodeRef;
@@ -742,6 +773,13 @@ export function createDomTreeHost(
     },
     commitTransaction,
     resyncAll,
+    setStageSize,
+    getStats: () => ({
+      commitCount,
+      lastBatchOps,
+      lastDirtyNodes,
+      nodeCount: Math.max(0, nodes.size - 1),
+    }),
     onCommit: (listener) => {
       commitListeners.add(listener);
       return () => {
@@ -749,6 +787,7 @@ export function createDomTreeHost(
       };
     },
     getNode: (ref) => nodes.get(ref),
+    getNodeByElement: (element) => elementToNode.get(element),
     findNodeById,
     dispatchFieldChange,
     isModalOpen: () => dialogManager.isModalOpen(),

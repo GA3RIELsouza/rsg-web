@@ -8,7 +8,20 @@ import {
   type LoggerRef,
   type Registry,
   type RegistrySection,
+  type UIResolutionRaw,
 } from "@roku-sdk/interfaces";
+
+export interface RuntimeDisplaySize {
+  w: number;
+  h: number;
+  width: number;
+  height: number;
+}
+
+export interface RuntimeDeviceInfo extends DeviceInfo {
+  displaySize: RuntimeDisplaySize;
+  uiResolution: UIResolutionRaw;
+}
 
 export interface RuntimeShimOptions {
   deviceInfo?: Partial<DeviceInfo>;
@@ -192,8 +205,43 @@ function createRegistryShim(prefix: string): Registry {
   };
 }
 
-function createDeviceInfoShim(overrides: Partial<DeviceInfo> = {}): DeviceInfo {
+function resolveResolutionMeta(width: number, height: number): {
+  videoMode: string;
+  displaySize: RuntimeDisplaySize;
+  uiResolution: UIResolutionRaw;
+} {
+  const w = Math.round(width);
+  const h = Math.round(height);
+  const name =
+    h <= 480 ? UI_RESOLUTION_NAME.SD : h <= 720 ? UI_RESOLUTION_NAME.HD : UI_RESOLUTION_NAME.FHD;
+  const videoMode = h <= 480 ? "480p" : h <= 720 ? "720p" : "1080p";
+  return {
+    videoMode,
+    displaySize: { w, h, width: w, height: h },
+    uiResolution: { name, width: w, height: h },
+  };
+}
+
+function resolutionForVideoMode(videoMode: string | undefined): { width: number; height: number } {
+  if (typeof videoMode === "string") {
+    const lower = videoMode.toLowerCase();
+    if (lower.startsWith("720")) {
+      return { width: 1280, height: 720 };
+    }
+    if (lower.startsWith("480")) {
+      return { width: 720, height: 480 };
+    }
+  }
+  return { width: 1920, height: 1080 };
+}
+
+let uiResolutionChangeHandler: ((resolution: UIResolutionRaw) => void) | null = null;
+
+function createDeviceInfoShim(overrides: Partial<DeviceInfo> = {}): RuntimeDeviceInfo {
   const noop = () => {};
+  const dims = resolutionForVideoMode(overrides.videoMode);
+  const resMeta = resolveResolutionMeta(dims.width, dims.height);
+
   return {
     apiVersion: 0,
     model: "RSG-WEB-FHD",
@@ -213,13 +261,17 @@ function createDeviceInfoShim(overrides: Partial<DeviceInfo> = {}): DeviceInfo {
     },
     timezone: "UTC",
     isAutoSignOutMode: false,
-    videoMode: "1080p",
+    videoMode: resMeta.videoMode,
+    displaySize: resMeta.displaySize,
+    uiResolution: resMeta.uiResolution,
     graphicsPlatform: GraphicsPlatform.OpenGL,
     getRandomUUID: () =>
       typeof globalThis.crypto?.randomUUID === "function"
         ? globalThis.crypto.randomUUID()
         : "00000000-0000-4000-8000-000000000000",
-    setUIResolutionChangeHandler: noop,
+    setUIResolutionChangeHandler: (handler) => {
+      uiResolutionChangeHandler = handler;
+    },
     setScreensaverExitedHandler: noop,
     setLinkStatusHandler: noop,
     setLowGeneralMemoryHandler: noop,
@@ -243,16 +295,19 @@ function createAppInfoShim(overrides: Partial<AppInfo> = {}): AppInfo {
 }
 
 let shimsInstalled = false;
-let activeDeviceInfo: DeviceInfo | null = null;
+let activeDeviceInfo: RuntimeDeviceInfo | null = null;
+let activeAppInfo: AppInfo | null = null;
 
 export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
   installRokuCompat();
 
+  uiResolutionChangeHandler = null;
   const features = options.features ?? {};
   const registry = createRegistryShim(options.registryPrefix ?? DEFAULT_REGISTRY_PREFIX);
   const deviceInfo = createDeviceInfoShim(options.deviceInfo);
   activeDeviceInfo = deviceInfo;
   const appInfo = createAppInfoShim(options.appInfo);
+  activeAppInfo = appInfo;
   const loggerApi = createLoggerApiShim();
 
   const singletons: Record<string, unknown> = {
@@ -315,11 +370,15 @@ export function ensureRuntimeShims(): void {
   }
 }
 
-export function getRuntimeDeviceInfo(): DeviceInfo | null {
+export function getRuntimeDeviceInfo(): RuntimeDeviceInfo | null {
   return activeDeviceInfo;
 }
 
-export function updateRuntimeDeviceInfo(overrides: Partial<DeviceInfo>): DeviceInfo {
+export function getRuntimeAppInfo(): AppInfo | null {
+  return activeAppInfo;
+}
+
+export function updateRuntimeDeviceInfo(overrides: Partial<DeviceInfo>): RuntimeDeviceInfo {
   ensureRuntimeShims();
   if (!activeDeviceInfo) {
     activeDeviceInfo = createDeviceInfoShim(overrides);
@@ -332,6 +391,29 @@ export function updateRuntimeDeviceInfo(overrides: Partial<DeviceInfo>): DeviceI
   }
   if (modelDetails) {
     activeDeviceInfo.modelDetails = { ...activeDeviceInfo.modelDetails, ...modelDetails };
+  }
+  if (typeof overrides.videoMode === "string") {
+    const dims = resolutionForVideoMode(overrides.videoMode);
+    const meta = resolveResolutionMeta(dims.width, dims.height);
+    activeDeviceInfo.displaySize = meta.displaySize;
+    activeDeviceInfo.uiResolution = meta.uiResolution;
+  }
+  return activeDeviceInfo;
+}
+
+export function updateRuntimeResolution(width: number, height: number): RuntimeDeviceInfo {
+  ensureRuntimeShims();
+  const meta = resolveResolutionMeta(width, height);
+  if (!activeDeviceInfo) {
+    activeDeviceInfo = createDeviceInfoShim({ videoMode: meta.videoMode });
+  }
+  activeDeviceInfo.videoMode = meta.videoMode;
+  activeDeviceInfo.displaySize = meta.displaySize;
+  activeDeviceInfo.uiResolution = meta.uiResolution;
+  try {
+    uiResolutionChangeHandler?.({ ...meta.uiResolution });
+  } catch {
+    // Keep resolution changes resilient to observer errors.
   }
   return activeDeviceInfo;
 }

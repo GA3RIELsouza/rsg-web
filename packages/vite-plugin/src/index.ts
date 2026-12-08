@@ -5,16 +5,63 @@ import babelPresetTypescript from "@babel/preset-typescript";
 import babelPresetSolid from "babel-preset-solid";
 import type { Plugin, ResolvedConfig } from "vite";
 
+import { createEcpMiddleware, type RsgEcpOptions } from "./ecp.js";
 import { createCorsProxyMiddleware, type RsgCorsProxyOptions } from "./proxy.js";
 
 export {
+  attachEcpBridge,
   buildCorsProxyUrl,
   createCorsProxyFetch,
+  createSvgStageScreenshot,
   DEFAULT_CORS_PROXY_PATH,
+  DEFAULT_ECP_RELAY_PATH,
   installCorsProxyFetch,
+  mapEcpKeyToRemoteKey,
   normalizeProxyPath,
+  normalizeRelayPath,
+  serializeHostTree,
   type CorsProxyFetchOptions,
+  type EcpActiveAppSnapshot,
+  type EcpBridgeHandle,
+  type EcpBridgeOptions,
+  type EcpDeviceInfoSnapshot,
+  type EcpEventSourceConstructor,
+  type EcpEventSourceLike,
+  type EcpFocusBridgeLike,
+  type EcpHostLike,
+  type EcpHostNodeLike,
+  type EcpRelayCommand,
+  type EcpRelayReply,
+  type EcpScreenshotResult,
+  type EcpSerializedNode,
+  type EcpStageElementLike,
+  type EcpStageLike,
 } from "./client.js";
+export {
+  createEcpMiddleware,
+  formatActiveAppXml,
+  formatDeviceInfoXml,
+  formatScenegraphXml,
+  isLoopbackAddress,
+  isLoopbackRequest,
+  type EcpMiddleware,
+  type RsgEcpOptions,
+} from "./ecp.js";
+export {
+  createVirtualBootstrapCode,
+  createVirtualPreviewHtml,
+  DEFAULT_ENTRY_CANDIDATES,
+  discoverPkgRoot,
+  discoverPreviewEntry,
+  formatCliHelp,
+  parsePreviewCliArgs,
+  startPreviewServer,
+  VIRTUAL_PREVIEW_ENTRY_ID,
+  VIRTUAL_PREVIEW_ENTRY_URL,
+  type ParsedPreviewCliArgs,
+  type RsgPreviewServerOptions,
+  type StartedPreviewServer,
+} from "./preview.js";
 export {
   createCorsProxyMiddleware,
   isHostAllowed,
@@ -31,6 +78,8 @@ export interface RsgWebPluginOptions {
   dev?: boolean;
   /** Opt-in dev-server-only CORS proxy middleware for cross-origin API/media requests. */
   corsProxy?: boolean | RsgCorsProxyOptions;
+  /** Opt-in, localhost-only dev-server ECP-compatible HTTP control bridge (default: false). */
+  ecp?: boolean | RsgEcpOptions;
 }
 
 const DEFAULT_RSG_PACKAGES = [/[\\/]node_modules[\\/]@roku-sdk[\\/]/];
@@ -233,11 +282,18 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
     },
 
     configureServer(server) {
-      if (!options.corsProxy) {
-        return;
+      if (options.corsProxy) {
+        const proxyOptions = typeof options.corsProxy === "object" ? options.corsProxy : {};
+        server.middlewares.use(createCorsProxyMiddleware(proxyOptions));
       }
-      const proxyOptions = typeof options.corsProxy === "object" ? options.corsProxy : {};
-      server.middlewares.use(createCorsProxyMiddleware(proxyOptions));
+      if (options.ecp) {
+        const ecpOptions = typeof options.ecp === "object" ? options.ecp : {};
+        const ecpMiddleware = createEcpMiddleware(ecpOptions);
+        server.middlewares.use(ecpMiddleware);
+        server.httpServer?.once("close", () => {
+          ecpMiddleware.close();
+        });
+      }
     },
 
     async resolveId(source, importer, resolveOptions) {
@@ -317,7 +373,7 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
         return null;
       }
 
-      const filename = stripQuery(id);
+      const filename = stripQuery(id).replace(/^\0/, "");
       const isTsx = filename.endsWith(".tsx");
 
       const presets: Array<unknown> = [];

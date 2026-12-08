@@ -2,6 +2,8 @@ import { DEFAULT_SYSTEM_FONT_FAMILY } from "./fonts";
 
 export const DEFAULT_STAGE_WIDTH = 1920;
 export const DEFAULT_STAGE_HEIGHT = 1080;
+export const HD_STAGE_WIDTH = 1280;
+export const HD_STAGE_HEIGHT = 720;
 
 export interface StageOptions {
   width?: number;
@@ -14,10 +16,12 @@ export interface StageHandle {
   wrapper: HTMLDivElement;
   stage: HTMLDivElement;
   root: HTMLDivElement;
-  width: number;
-  height: number;
+  readonly width: number;
+  readonly height: number;
   fontFamily: string;
   updateScale: () => number;
+  setResolution: (width: number, height: number) => void;
+  onResolutionChange: (listener: (width: number, height: number) => void) => () => void;
   destroy: () => void;
 }
 
@@ -36,12 +40,13 @@ function ensureStageStylesheet(doc: Document): void {
 }
 
 export function createStage(container: HTMLElement, options: StageOptions = {}): StageHandle {
-  const width = options.width ?? DEFAULT_STAGE_WIDTH;
-  const height = options.height ?? DEFAULT_STAGE_HEIGHT;
+  let width = options.width ?? DEFAULT_STAGE_WIDTH;
+  let height = options.height ?? DEFAULT_STAGE_HEIGHT;
   const backgroundColor = options.backgroundColor ?? "#000000";
   const fontFamily = options.fontFamily ?? DEFAULT_SYSTEM_FONT_FAMILY;
   const doc = container.ownerDocument;
   ensureStageStylesheet(doc);
+  const resolutionListeners = new Set<(w: number, h: number) => void>();
 
   const wrapper = doc.createElement("div");
   wrapper.dataset.rsgStageWrapper = "";
@@ -102,6 +107,31 @@ export function createStage(container: HTMLElement, options: StageOptions = {}):
     return scale;
   };
 
+  const setResolution = (nextWidth: number, nextHeight: number): void => {
+    if (!Number.isFinite(nextWidth) || !Number.isFinite(nextHeight) || nextWidth <= 0 || nextHeight <= 0) {
+      return;
+    }
+    const normalizedW = Math.round(nextWidth);
+    const normalizedH = Math.round(nextHeight);
+    if (normalizedW === width && normalizedH === height) {
+      updateScale();
+      return;
+    }
+    width = normalizedW;
+    height = normalizedH;
+    stage.dataset.rsgStage = `${width}x${height}`;
+    stage.style.width = `${width}px`;
+    stage.style.height = `${height}px`;
+    updateScale();
+    for (const listener of resolutionListeners) {
+      try {
+        listener(width, height);
+      } catch {
+        // Keep stage updates resilient to observer errors.
+      }
+    }
+  };
+
   let resizeObserver: ResizeObserver | undefined;
   if (typeof ResizeObserver !== "undefined") {
     resizeObserver = new ResizeObserver(() => {
@@ -116,11 +146,23 @@ export function createStage(container: HTMLElement, options: StageOptions = {}):
     wrapper,
     stage,
     root,
-    width,
-    height,
+    get width() {
+      return width;
+    },
+    get height() {
+      return height;
+    },
     fontFamily,
     updateScale,
+    setResolution,
+    onResolutionChange: (listener) => {
+      resolutionListeners.add(listener);
+      return () => {
+        resolutionListeners.delete(listener);
+      };
+    },
     destroy: () => {
+      resolutionListeners.clear();
       resizeObserver?.disconnect();
       wrapper.remove();
     },

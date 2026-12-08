@@ -5,18 +5,23 @@ import "@fontsource/inter/700.css";
 import type { RemoteKeyEvent } from "@roku-sdk/interfaces";
 import { createSignal } from "@roku-sdk/solid";
 import { createKeyboardFocusBridge, mountRsgApp } from "@rsg-web/core";
+import { attachEcpBridge } from "@rsg-web/vite-plugin/client";
 
 import { App } from "./App";
 import { GridScene } from "./GridScene";
 import { ShowcaseScene } from "./ShowcaseScene";
 import { SlideshowScene } from "./SlideshowScene";
 
+declare const __DEV__: boolean | undefined;
+declare const __RSG_ECP__: boolean | undefined;
+
 const container = document.getElementById("app");
 if (!container) {
   throw new Error("Missing #app container");
 }
 
-const sceneParam = new URLSearchParams(window.location.search).get("scene");
+const initialScene = new URLSearchParams(window.location.search).get("scene");
+const [scene, setScene] = createSignal<string | null>(initialScene);
 const [keyEvent, setKeyEvent] = createSignal<RemoteKeyEvent | null>(null);
 const [focusActive, setFocusActive] = createSignal(true);
 let handledKeys: Record<string, boolean> | undefined;
@@ -33,9 +38,10 @@ const bridge = createKeyboardFocusBridge({
 
 bridge.attach(window);
 
-mountRsgApp(
+const mounted = mountRsgApp(
   () => {
-    if (sceneParam === "showcase") {
+    const activeScene = scene();
+    if (activeScene === "showcase") {
       return (
         <ShowcaseScene
           keyEvent={keyEvent()}
@@ -44,7 +50,7 @@ mountRsgApp(
         />
       );
     }
-    if (sceneParam === "dialog") {
+    if (activeScene === "dialog") {
       return (
         <ShowcaseScene
           keyEvent={keyEvent()}
@@ -54,7 +60,7 @@ mountRsgApp(
         />
       );
     }
-    if (sceneParam === "grid") {
+    if (activeScene === "grid") {
       return (
         <GridScene
           keyEvent={keyEvent()}
@@ -63,7 +69,7 @@ mountRsgApp(
         />
       );
     }
-    if (sceneParam === "slideshow") {
+    if (activeScene === "slideshow") {
       return (
         <SlideshowScene
           keyEvent={keyEvent()}
@@ -94,3 +100,17 @@ mountRsgApp(
     },
   }
 );
+
+if (typeof __DEV__ !== "undefined" && __DEV__ && typeof __RSG_ECP__ !== "undefined" && __RSG_ECP__) {
+  attachEcpBridge({
+    host: mounted.host,
+    stage: mounted.stage,
+    focusBridge: bridge,
+    svgScreenshotFallback: true,
+    onLaunch: (params) => {
+      if (typeof params.scene === "string") {
+        setScene(params.scene || null);
+      }
+    },
+  });
+}

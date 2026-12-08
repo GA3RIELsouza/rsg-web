@@ -25,8 +25,8 @@ flowchart LR
 
 | Package | Purpose |
 | --- | --- |
-| [`packages/core`](./packages/core) (`@rsg-web/core`) | Browser DOM renderer implementing `TreeManipulationApi`, transaction/interner/StructuredData plumbing, scaled 1920×1080 stage, `@roku-sdk/text-layout`-aligned text wrapping/ellipsization, `LayoutGroup` / `MaskGroup` / `BoundingTracker` / animation & tween runtimes, keyboard focus bridge, collapsible Dev HUD / Inspector (`attachDevHud`), and runtime singleton shims. |
-| [`packages/vite-plugin`](./packages/vite-plugin) (`@rsg-web/vite-plugin`) | Vite plugin compiling universal SolidJS JSX (`moduleName: "@roku-sdk/solid"`), transforming raw TSX in `@roku-sdk/*`, hoisting `@rsg-web/core/shims`, stubbing `.xml`/`.brs` imports, mapping `pkg:/` assets, defining `__DEV__` / `__SIGNAL__`, and offering an opt-in dev-server CORS proxy (`corsProxy` + `@rsg-web/vite-plugin/client`). |
+| [`packages/core`](./packages/core) (`@rsg-web/core`) | Browser DOM renderer implementing `TreeManipulationApi`, transaction/interner/StructuredData plumbing, scaled 1920×1080 / 1280×720 TV stage, `@roku-sdk/text-layout`-aligned text wrapping/ellipsization, `LayoutGroup` / `MaskGroup` / `BoundingTracker` / animation & tween runtimes, keyboard focus bridge, collapsible Dev HUD / Inspector (`attachDevHud` with click-to-inspect node picker, `720p`/`1080p` resolution switcher, and live commit counter), and runtime singleton shims. |
+| [`packages/vite-plugin`](./packages/vite-plugin) (`@rsg-web/vite-plugin`) | Vite plugin compiling universal SolidJS JSX (`moduleName: "@roku-sdk/solid"`), transforming raw TSX in `@roku-sdk/*`, hoisting `@rsg-web/core/shims`, stubbing `.xml`/`.brs` imports, mapping `pkg:/` assets, defining `__DEV__` / `__SIGNAL__`, providing an opt-in dev-server CORS proxy (`corsProxy`), an opt-in localhost-only ECP-compatible HTTP control bridge (`ecp` + `attachEcpBridge`), and the zero-config `rsg-web preview` CLI. |
 | [`examples/hello-rsg`](./examples/hello-rsg) | Minimal runnable RSG 2.0 SolidJS app using real `@roku-sdk/solid`, `@roku-sdk/components`, and `@roku-sdk/navigation`, plus `?scene=showcase`, `?scene=dialog`, `?scene=grid`, and `?scene=slideshow` visual verification routes with bundled SIL OFL Inter font metrics. |
 
 ## Quickstart
@@ -42,7 +42,26 @@ pnpm test:visual
 pnpm dev
 ```
 
-Open `http://localhost:5173` (or `/?scene=showcase`, `/?scene=dialog`, `/?scene=grid`, `/?scene=slideshow`) and use Arrow keys to move focus, `Enter` (`OK`) to select, and `F12` (or the floating pill button) to toggle the Dev HUD / Inspector overlay.
+Open `http://localhost:5173` (or `/?scene=showcase`, `/?scene=dialog`, `/?scene=grid`, `/?scene=slideshow`) and use Arrow keys to move focus, `Enter` (`OK`) to select, and `F12` (or the floating pill button) to toggle the Dev HUD / Inspector overlay (virtual remote, click-to-inspect node picker, `1080p`/`720p` resolution switcher, and live commit counter).
+
+### Zero-Config Local Preview CLI & Localhost ECP Bridge
+
+In any existing RSG 2.0 repository with `@rsg-web/core` and `@rsg-web/vite-plugin` installed, launch a browser preview with no `vite.config.ts` required:
+
+```bash
+pnpm exec rsg-web preview --ecp
+```
+
+When `--ecp` (or `rsgWebPlugin({ ecp: true })`) is enabled on localhost, standard `curl`/automation calls work against the active preview tab:
+
+```bash
+curl -X POST http://127.0.0.1:5173/keypress/Right
+curl -X POST http://127.0.0.1:5173/keypress/Select
+curl -X POST "http://127.0.0.1:5173/launch/dev?scene=showcase"
+curl http://127.0.0.1:5173/query/device-info
+curl http://127.0.0.1:5173/query/scenegraph
+curl http://127.0.0.1:5173/query/screenshot > stage.svg
+```
 
 To update Playwright golden 1920×1080 snapshots after intentional visual changes, run `pnpm test:visual:update`.
 
@@ -56,7 +75,7 @@ To update Playwright golden 1920×1080 snapshots after intentional visual change
 
 ## Roadmap
 
-See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–4 complete; Phase 5 + `v0.1.0` upcoming).
+See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–5 complete; `v0.1.0` public release next).
 
 ## License
 

@@ -8,8 +8,18 @@ import {
 import type { KeyboardFocusBridge } from "./input/focusBridge";
 import { measureNodeInStage } from "./layoutGroup";
 import type { HostNode } from "./nodes";
-import { getRuntimeDeviceInfo, updateRuntimeDeviceInfo } from "./runtime/shims";
-import type { StageHandle } from "./stage";
+import {
+  getRuntimeDeviceInfo,
+  updateRuntimeDeviceInfo,
+  updateRuntimeResolution,
+} from "./runtime/shims";
+import {
+  DEFAULT_STAGE_HEIGHT,
+  DEFAULT_STAGE_WIDTH,
+  HD_STAGE_HEIGHT,
+  HD_STAGE_WIDTH,
+  type StageHandle,
+} from "./stage";
 import type { DomTreeHost } from "./treeApi";
 
 export interface DeviceProfilePreset {
@@ -54,6 +64,14 @@ export const DEFAULT_DEVICE_PROFILES: DeviceProfilePreset[] = [
   },
 ];
 
+export type StageResolutionPreset = "1080p" | "720p";
+
+export interface DevHudResolution {
+  width: number;
+  height: number;
+  mode: string;
+}
+
 export interface DevHudOptions {
   stage: StageHandle;
   host: DomTreeHost;
@@ -63,6 +81,7 @@ export interface DevHudOptions {
   toggleKey?: string | null;
   profiles?: DeviceProfilePreset[];
   onProfileChange?: (profile: DeviceProfilePreset) => void;
+  onResolutionChange?: (resolution: DevHudResolution) => void;
 }
 
 export interface DevHudHandle {
@@ -72,6 +91,12 @@ export interface DevHudHandle {
   toggle: () => void;
   isFocusBoundsEnabled: () => boolean;
   setFocusBoundsEnabled: (enabled: boolean) => void;
+  isPickerActive: () => boolean;
+  setPickerActive: (active: boolean) => void;
+  getSelectedNode: () => HostNode | null;
+  selectNode: (node: HostNode | null) => void;
+  getResolution: () => DevHudResolution;
+  setResolution: (target: StageResolutionPreset | { width: number; height: number }) => void;
   getActiveProfileId: () => string;
   setProfile: (profileId: string) => boolean;
   refreshTree: () => void;
@@ -181,6 +206,52 @@ function createRemoteButton(
   return btn;
 }
 
+function findDeepestNodeAtPoint(
+  node: HostNode,
+  stageX: number,
+  stageY: number
+): HostNode | null {
+  if (node.isMetadata || !node.element || node.props.visible === false) {
+    return null;
+  }
+
+  // Search children in reverse paint order so top-most overlapping nodes win.
+  for (let i = node.children.length - 1; i >= 0; i--) {
+    const hit = findDeepestNodeAtPoint(node.children[i], stageX, stageY);
+    if (hit) {
+      return hit;
+    }
+  }
+
+  if (node.tag === "anchor") {
+    return null;
+  }
+
+  const rect = measureNodeInStage(node);
+  if (
+    rect.width > 0 &&
+    rect.height > 0 &&
+    stageX >= rect.x &&
+    stageX <= rect.x + rect.width &&
+    stageY >= rect.y &&
+    stageY <= rect.y + rect.height
+  ) {
+    return node;
+  }
+
+  return null;
+}
+
+function getResolutionMode(width: number, height: number): string {
+  if (width === HD_STAGE_WIDTH && height === HD_STAGE_HEIGHT) {
+    return "720p";
+  }
+  if (width === DEFAULT_STAGE_WIDTH && height === DEFAULT_STAGE_HEIGHT) {
+    return "1080p";
+  }
+  return `${width}x${height}`;
+}
+
 export function attachDevHud(options: DevHudOptions): DevHudHandle {
   const { stage, host, focusBridge } = options;
   const doc = stage.wrapper.ownerDocument;
@@ -191,9 +262,12 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
 
   let open = options.defaultOpen === true;
   let focusBoundsEnabled = options.defaultFocusBounds === true;
+  let pickerActive = false;
   let activeProfileId = detectInitialProfileId(profiles);
   let selectedNode: HostNode | null = null;
   let focusRingEl: HTMLDivElement | null = null;
+  let pickHighlightEl: HTMLDivElement | null = null;
+  let prevStageCursor = "";
   let destroyed = false;
 
   const hudRoot = doc.createElement("div");
@@ -259,6 +333,7 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: "8px",
     borderBottom: "1px solid rgba(148, 163, 184, 0.2)",
     paddingBottom: "8px",
   });
@@ -266,6 +341,20 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
   titleEl.textContent = "rsg-web Inspector";
   Object.assign(titleEl.style, { fontWeight: "700", fontSize: "13px", color: "#f8fafc" });
   header.appendChild(titleEl);
+
+  const commitsBadge = doc.createElement("span");
+  commitsBadge.dataset.rsgHudCommits = "";
+  Object.assign(commitsBadge.style, {
+    fontSize: "10px",
+    padding: "2px 6px",
+    borderRadius: "9999px",
+    border: "1px solid rgba(56, 189, 248, 0.35)",
+    background: "rgba(14, 165, 233, 0.14)",
+    color: "#7dd3fc",
+    fontWeight: "600",
+    whiteSpace: "nowrap",
+  });
+  header.appendChild(commitsBadge);
   panel.appendChild(header);
 
   const controlsSection = doc.createElement("div");
@@ -274,6 +363,72 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     flexDirection: "column",
     gap: "8px",
   });
+
+  const toolbarRow = doc.createElement("div");
+  Object.assign(toolbarRow.style, {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "6px",
+  });
+
+  const resolutionGroup = doc.createElement("div");
+  resolutionGroup.dataset.rsgHudResolution = "";
+  Object.assign(resolutionGroup.style, {
+    display: "inline-flex",
+    gap: "4px",
+  });
+
+  const makeResolutionButton = (preset: StageResolutionPreset, label: string) => {
+    const btn = doc.createElement("button");
+    btn.type = "button";
+    btn.tabIndex = -1;
+    btn.textContent = label;
+    btn.dataset.rsgHudRes = preset;
+    Object.assign(btn.style, {
+      padding: "4px 8px",
+      borderRadius: "6px",
+      border: "1px solid rgba(148, 163, 184, 0.3)",
+      background: "rgba(30, 41, 59, 0.85)",
+      color: "#cbd5e1",
+      fontSize: "11px",
+      fontWeight: "600",
+      cursor: "pointer",
+    });
+    btn.addEventListener("mousedown", (e) => e.preventDefault());
+    btn.addEventListener("click", () => {
+      setResolution(preset);
+    });
+    return btn;
+  };
+
+  const res1080Btn = makeResolutionButton("1080p", "1080p");
+  const res720Btn = makeResolutionButton("720p", "720p");
+  resolutionGroup.appendChild(res1080Btn);
+  resolutionGroup.appendChild(res720Btn);
+  toolbarRow.appendChild(resolutionGroup);
+
+  const pickBtn = doc.createElement("button");
+  pickBtn.type = "button";
+  pickBtn.tabIndex = -1;
+  pickBtn.dataset.rsgHudPick = "";
+  pickBtn.textContent = "Pick Node";
+  Object.assign(pickBtn.style, {
+    padding: "4px 10px",
+    borderRadius: "6px",
+    border: "1px solid rgba(148, 163, 184, 0.3)",
+    background: "rgba(30, 41, 59, 0.85)",
+    color: "#e2e8f0",
+    fontSize: "11px",
+    fontWeight: "600",
+    cursor: "pointer",
+  });
+  pickBtn.addEventListener("mousedown", (e) => e.preventDefault());
+  pickBtn.addEventListener("click", () => {
+    setPickerActive(!pickerActive);
+  });
+  toolbarRow.appendChild(pickBtn);
+  controlsSection.appendChild(toolbarRow);
 
   const profileRow = doc.createElement("label");
   Object.assign(profileRow.style, {
@@ -439,6 +594,169 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
   hudRoot.appendChild(toggleBtn);
   stage.wrapper.appendChild(hudRoot);
 
+  const updateCommitStats = () => {
+    const stats = host.getStats();
+    commitsBadge.dataset.rsgHudCommitCount = String(stats.commitCount);
+    commitsBadge.dataset.rsgHudLastOps = String(stats.lastBatchOps);
+    commitsBadge.dataset.rsgHudLastDirty = String(stats.lastDirtyNodes);
+    commitsBadge.textContent = `Commits: ${stats.commitCount} (${stats.lastBatchOps} ops · ${stats.lastDirtyNodes} dirty)`;
+    commitsBadge.title = `Total commits: ${stats.commitCount} | Last batch: ${stats.lastBatchOps} ops, ${stats.lastDirtyNodes} dirty nodes | Total nodes: ${stats.nodeCount}`;
+  };
+
+  const updateResolutionButtons = () => {
+    const mode = getResolutionMode(stage.width, stage.height);
+    const styleBtn = (btn: HTMLButtonElement, active: boolean) => {
+      btn.dataset.rsgHudResActive = String(active);
+      btn.style.border = active ? "1px solid #38bdf8" : "1px solid rgba(148, 163, 184, 0.3)";
+      btn.style.background = active ? "rgba(14, 165, 233, 0.28)" : "rgba(30, 41, 59, 0.85)";
+      btn.style.color = active ? "#f8fafc" : "#cbd5e1";
+    };
+    styleBtn(res1080Btn, mode === "1080p");
+    styleBtn(res720Btn, mode === "720p");
+  };
+
+  const clearPickHighlight = () => {
+    pickHighlightEl?.remove();
+    pickHighlightEl = null;
+  };
+
+  const renderPickHighlight = (node: HostNode | null) => {
+    if (!pickerActive || !node) {
+      clearPickHighlight();
+      return;
+    }
+    const rect = measureNodeInStage(node);
+    if (!pickHighlightEl) {
+      pickHighlightEl = doc.createElement("div");
+      pickHighlightEl.dataset.rsgHudPickHighlight = "";
+      Object.assign(pickHighlightEl.style, {
+        position: "absolute",
+        pointerEvents: "none",
+        border: "2px dashed #34d399",
+        background: "rgba(52, 211, 153, 0.14)",
+        boxSizing: "border-box",
+        zIndex: "9997",
+        fontSize: "14px",
+        color: "#6ee7b7",
+        fontFamily: "ui-monospace, monospace",
+        fontWeight: "700",
+        textShadow: "0 1px 3px #000",
+      });
+      stage.stage.appendChild(pickHighlightEl);
+    }
+    const idText = typeof node.props.id === "string" && node.props.id ? `#${node.props.id}` : "";
+    pickHighlightEl.dataset.rsgHudPickNodeId = typeof node.props.id === "string" ? node.props.id : "";
+    Object.assign(pickHighlightEl.style, {
+      left: `${rect.x}px`,
+      top: `${rect.y}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+    });
+    pickHighlightEl.textContent = `${node.tag}${idText} (${Math.round(rect.width)}×${Math.round(rect.height)})`;
+  };
+
+  const resolvePickedNode = (event: MouseEvent): HostNode | null => {
+    const rawTarget = event.target;
+    let curr: HTMLElement | null =
+      rawTarget && typeof rawTarget === "object" && "nodeType" in rawTarget
+        ? (rawTarget as Node).nodeType === 1
+          ? (rawTarget as HTMLElement)
+          : (rawTarget as Node).parentElement
+        : null;
+
+    while (curr && curr !== stage.stage && curr !== stage.wrapper) {
+      const candidate = host.getNodeByElement(curr);
+      if (
+        candidate &&
+        candidate !== host.rootNode &&
+        !candidate.isMetadata &&
+        candidate.props.visible !== false
+      ) {
+        return candidate;
+      }
+      curr = curr.parentElement;
+    }
+
+    const stageRect = stage.stage.getBoundingClientRect();
+    if (stageRect.width > 0 && stageRect.height > 0) {
+      const stageX = ((event.clientX - stageRect.left) / stageRect.width) * stage.width;
+      const stageY = ((event.clientY - stageRect.top) / stageRect.height) * stage.height;
+      return findDeepestNodeAtPoint(host.rootNode, stageX, stageY);
+    }
+
+    return null;
+  };
+
+  const isInsideHud = (target: EventTarget | null): boolean => {
+    return Boolean(target && typeof target === "object" && "nodeType" in target && hudRoot.contains(target as Node));
+  };
+
+  const onStagePickMove = (event: MouseEvent) => {
+    if (!pickerActive || isInsideHud(event.target)) {
+      return;
+    }
+    const hovered = resolvePickedNode(event);
+    renderPickHighlight(hovered);
+  };
+
+  const onStagePickBlockPointer = (event: MouseEvent) => {
+    if (!pickerActive || isInsideHud(event.target)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  const onStagePickClick = (event: MouseEvent) => {
+    if (!pickerActive || isInsideHud(event.target)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const picked = resolvePickedNode(event);
+    setPickerActive(false);
+    if (picked) {
+      selectedNode = picked;
+      if (!open) {
+        setOpen(true);
+      } else {
+        renderTree();
+      }
+    }
+  };
+
+  const updatePickerUi = () => {
+    pickBtn.dataset.rsgHudPickActive = String(pickerActive);
+    pickBtn.textContent = pickerActive ? "Picking… (Esc)" : "Pick Node";
+    pickBtn.style.border = pickerActive ? "1px solid #34d399" : "1px solid rgba(148, 163, 184, 0.3)";
+    pickBtn.style.background = pickerActive ? "rgba(16, 185, 129, 0.25)" : "rgba(30, 41, 59, 0.85)";
+    pickBtn.style.color = pickerActive ? "#ecfdf5" : "#e2e8f0";
+  };
+
+  const setPickerActive = (active: boolean) => {
+    if (destroyed || pickerActive === active) {
+      updatePickerUi();
+      return;
+    }
+    pickerActive = active;
+    if (pickerActive) {
+      prevStageCursor = stage.stage.style.cursor;
+      stage.stage.style.cursor = "crosshair";
+      stage.wrapper.addEventListener("mousemove", onStagePickMove, true);
+      stage.wrapper.addEventListener("mousedown", onStagePickBlockPointer, true);
+      stage.wrapper.addEventListener("mouseup", onStagePickBlockPointer, true);
+      stage.wrapper.addEventListener("click", onStagePickClick, true);
+    } else {
+      stage.stage.style.cursor = prevStageCursor;
+      stage.wrapper.removeEventListener("mousemove", onStagePickMove, true);
+      stage.wrapper.removeEventListener("mousedown", onStagePickBlockPointer, true);
+      stage.wrapper.removeEventListener("mouseup", onStagePickBlockPointer, true);
+      stage.wrapper.removeEventListener("click", onStagePickClick, true);
+      clearPickHighlight();
+    }
+    updatePickerUi();
+  };
+
   const updateToggleLabel = () => {
     const keySuffix = toggleKey ? ` (${toggleKey})` : "";
     toggleBtn.textContent = open ? `Hide HUD${keySuffix}` : `RSG HUD${keySuffix}`;
@@ -532,6 +850,7 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
       row.dataset.rsgHudNodeFocused = String(node.focused);
 
       const isSelected = node === activeInspectNode;
+      row.dataset.rsgHudNodeSelected = String(isSelected);
       Object.assign(row.style, {
         padding: "2px 6px",
         paddingLeft: `${6 + depth * 12}px`,
@@ -588,6 +907,8 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     if (destroyed) {
       return;
     }
+    updateCommitStats();
+    updateResolutionButtons();
     renderFocusRing();
     if (open) {
       renderTree();
@@ -612,6 +933,34 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     renderFocusRing();
   };
 
+  const selectNode = (node: HostNode | null) => {
+    selectedNode = node && isNodeInTree(host.rootNode, node) ? node : null;
+    if (open) {
+      renderTree();
+    }
+  };
+
+  const setResolution = (
+    target: StageResolutionPreset | { width: number; height: number }
+  ) => {
+    const dims =
+      target === "720p"
+        ? { width: HD_STAGE_WIDTH, height: HD_STAGE_HEIGHT }
+        : target === "1080p"
+          ? { width: DEFAULT_STAGE_WIDTH, height: DEFAULT_STAGE_HEIGHT }
+          : target;
+    stage.setResolution(dims.width, dims.height);
+    updateRuntimeResolution(stage.width, stage.height);
+    host.resyncAll();
+    const nextRes: DevHudResolution = {
+      width: stage.width,
+      height: stage.height,
+      mode: getResolutionMode(stage.width, stage.height),
+    };
+    options.onResolutionChange?.(nextRes);
+    refreshTree();
+  };
+
   const setProfile = (profileId: string): boolean => {
     const profile = profiles.find((p) => p.id === profileId);
     if (!profile) {
@@ -627,21 +976,33 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
   };
 
   const onWindowKeyDown = (event: KeyboardEvent) => {
+    if (pickerActive && event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setPickerActive(false);
+      return;
+    }
     if (toggleKey && event.key === toggleKey) {
       event.preventDefault();
       toggle();
     }
   };
 
-  if (win && toggleKey) {
-    win.addEventListener("keydown", onWindowKeyDown);
+  if (win) {
+    win.addEventListener("keydown", onWindowKeyDown, true);
   }
 
   const unsubscribeCommit = host.onCommit(() => {
     refreshTree();
   });
 
+  const unsubscribeStageResolution = stage.onResolutionChange(() => {
+    updateResolutionButtons();
+    renderFocusRing();
+  });
+
   updateToggleLabel();
+  updatePickerUi();
   refreshTree();
 
   return {
@@ -651,6 +1012,16 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     toggle,
     isFocusBoundsEnabled: () => focusBoundsEnabled,
     setFocusBoundsEnabled,
+    isPickerActive: () => pickerActive,
+    setPickerActive,
+    getSelectedNode: () => selectedNode,
+    selectNode,
+    getResolution: () => ({
+      width: stage.width,
+      height: stage.height,
+      mode: getResolutionMode(stage.width, stage.height),
+    }),
+    setResolution,
     getActiveProfileId: () => activeProfileId,
     setProfile,
     refreshTree,
@@ -658,13 +1029,16 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
       if (destroyed) {
         return;
       }
+      setPickerActive(false);
       destroyed = true;
       unsubscribeCommit();
-      if (win && toggleKey) {
-        win.removeEventListener("keydown", onWindowKeyDown);
+      unsubscribeStageResolution();
+      if (win) {
+        win.removeEventListener("keydown", onWindowKeyDown, true);
       }
       focusRingEl?.remove();
       focusRingEl = null;
+      clearPickHighlight();
       hudRoot.remove();
     },
   };

@@ -42,7 +42,9 @@ export {
   DEFAULT_DEVICE_PROFILES,
   type DevHudHandle,
   type DevHudOptions,
+  type DevHudResolution,
   type DeviceProfilePreset,
+  type StageResolutionPreset,
 } from "./hud";
 export {
   createKeyboardFocusBridge,
@@ -83,9 +85,13 @@ export {
 } from "./nodes";
 export { syncPosterNode, type PosterLikeNode } from "./poster";
 export {
+  getRuntimeAppInfo,
   getRuntimeDeviceInfo,
   installRuntimeShims,
   updateRuntimeDeviceInfo,
+  updateRuntimeResolution,
+  type RuntimeDeviceInfo,
+  type RuntimeDisplaySize,
   type RuntimeShimOptions,
 } from "./runtime/shims";
 export {
@@ -110,11 +116,18 @@ export {
   createStage,
   DEFAULT_STAGE_HEIGHT,
   DEFAULT_STAGE_WIDTH,
+  HD_STAGE_HEIGHT,
+  HD_STAGE_WIDTH,
   type StageHandle,
   type StageOptions,
 } from "./stage";
 export { createBrowserTransactionApi, type BrowserTransactionApi } from "./transaction";
-export { createDomTreeHost, type DomTreeHost, type DomTreeHostOptions } from "./treeApi";
+export {
+  createDomTreeHost,
+  type DomTreeHost,
+  type DomTreeHostOptions,
+  type DomTreeHostStats,
+} from "./treeApi";
 export {
   createTweenController,
   TWEEN_NODE_TAGS,

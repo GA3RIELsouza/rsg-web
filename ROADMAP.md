@@ -55,13 +55,13 @@ Goal: Complete the remaining UI primitives used across production RSG 2.0 apps a
 - [x] Interactive `?scene=grid` (`@roku-sdk/flex-grid`, including clipping, smooth scroll & zoom-focus) and `?scene=slideshow` (`@roku-sdk/slideshow`, with chevrons & dot indicators) routes in `examples/hello-rsg` + Playwright visual regression coverage
 - [x] Clean-room bundled SIL OFL font in `examples/hello-rsg` visual harness for OS-independent Windows/macOS/Linux CI golden snapshots (tightening `maxDiffPixelRatio`)
 
-## Phase 5 — DevEx, HUD Upgrades & ECP-Compatible Local Control Bridge
+## Phase 5 — DevEx, HUD Upgrades & ECP-Compatible Local Control Bridge (Complete)
 
 Goal: Best-in-class local development workflow and `curl`/automation interoperability before cutting `v0.1.0`.
 
-- [ ] Opt-in, localhost-only **ECP-compatible HTTP control middleware** in `@rsg-web/vite-plugin` (clean-room protocol bridge using neutral `rsg-web` identifiers): `POST /keypress/:key`, `POST /keydown/:key`, `POST /keyup/:key`, `POST /launch/dev` (deep-link query params), `GET /query/device-info`, `GET /query/active-app`, `GET /query/scenegraph`, and stage screenshot capture hook via browser relay
-- [ ] Dev HUD upgrades: click-to-inspect stage node picker, `720p` HD vs `1080p` FHD resolution switcher, and live transaction/commit counter
-- [ ] Zero-config local preview starter / CLI (`rsg-web preview`) for existing RSG 2.0 repositories
+- [x] Opt-in, localhost-only **ECP-compatible HTTP control middleware** in `@rsg-web/vite-plugin` (clean-room protocol bridge using neutral `rsg-web` identifiers): `POST /keypress/:key`, `POST /keydown/:key`, `POST /keyup/:key`, `POST /launch/dev` (deep-link query params), `GET /query/device-info`, `GET /query/active-app`, `GET /query/scenegraph`, and stage screenshot capture hook via browser relay
+- [x] Dev HUD upgrades: click-to-inspect stage node picker, `720p` HD vs `1080p` FHD resolution switcher, and live transaction/commit counter
+- [x] Zero-config local preview starter / CLI (`rsg-web preview`) for existing RSG 2.0 repositories
 
 ## Release — `v0.1.0` Public Launch
 
