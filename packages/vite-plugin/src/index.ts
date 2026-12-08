@@ -5,6 +5,23 @@ import babelPresetTypescript from "@babel/preset-typescript";
 import babelPresetSolid from "babel-preset-solid";
 import type { Plugin, ResolvedConfig } from "vite";
 
+import { createCorsProxyMiddleware, type RsgCorsProxyOptions } from "./proxy.js";
+
+export {
+  buildCorsProxyUrl,
+  createCorsProxyFetch,
+  DEFAULT_CORS_PROXY_PATH,
+  installCorsProxyFetch,
+  normalizeProxyPath,
+  type CorsProxyFetchOptions,
+} from "./client.js";
+export {
+  createCorsProxyMiddleware,
+  isHostAllowed,
+  type CorsProxyMiddleware,
+  type RsgCorsProxyOptions,
+} from "./proxy.js";
+
 export interface RsgWebPluginOptions {
   /** Base directory for resolving static `pkg:/...` imports (defaults to Vite's `publicDir` or `root`). */
   pkgRoot?: string;
@@ -12,6 +29,8 @@ export interface RsgWebPluginOptions {
   includePackages?: RegExp[];
   /** Override `__DEV__` define value (defaults to Vite's `command === "serve"`). */
   dev?: boolean;
+  /** Opt-in dev-server-only CORS proxy middleware for cross-origin API/media requests. */
+  corsProxy?: boolean | RsgCorsProxyOptions;
 }
 
 const DEFAULT_RSG_PACKAGES = [/[\\/]node_modules[\\/]@roku-sdk[\\/]/];
@@ -195,6 +214,14 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
 
     configResolved(config) {
       resolvedConfig = config;
+    },
+
+    configureServer(server) {
+      if (!options.corsProxy) {
+        return;
+      }
+      const proxyOptions = typeof options.corsProxy === "object" ? options.corsProxy : {};
+      server.middlewares.use(createCorsProxyMiddleware(proxyOptions));
     },
 
     async resolveId(source, importer, resolveOptions) {

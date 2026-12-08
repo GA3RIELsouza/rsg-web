@@ -26,15 +26,15 @@ Goal: High-fidelity rendering and interaction for the core RSG 2.0 UI primitives
 - [x] `audio` + `contentNode` backed by `HTMLAudioElement` with `onState` events
 - [x] `StandardDialog` (+ `stdDlg*` areas/items, `rsgPalette`) and `StandardKeyboardDialog` rendered as accessible keyboard-navigable HTML overlays (`onButtonSelected`, `onText`, `onWasClosed`)
 
-## Phase 2 — Layout, Motion & Dev UX (In Progress)
+## Phase 2 — Layout, Motion & Dev UX (Complete)
 
 Goal: Layout containers, SceneGraph animation engine, and developer-friendly preview tooling.
 
 - [x] Animation runtime: `Animation`, `SequentialAnimation`, `ParallelAnimation` + `FloatFieldInterpolator`, `Vector2DFieldInterpolator`, `ColorFieldInterpolator` (HSV interpolation) targeting `id.field` strings, `control` (`start`/`stop`/`pause`/`resume`/`finish`), and `onState` events
-- [ ] `LayoutGroup`: horizontal/vertical item spacing, `horizAlignment`/`vertAlignment` relative to the `translation` anchor point, `addItemSpacingAfterChild`
-- [ ] `MaskGroup` and `BoundingTracker` (live bounding-rect reporting)
-- [ ] Preview HUD / Inspector overlay: on-screen virtual remote control, live focus ring toggle, SceneGraph tree inspector, device profile switcher
-- [ ] Optional Vite CORS dev proxy helper for previewing apps that fetch remote JSON/media endpoints
+- [x] `LayoutGroup`: horizontal/vertical item spacing, `horizAlignment`/`vertAlignment` relative to the `translation` anchor point, `addItemSpacingAfterChild`, nested `LayoutGroup` support, and reactive re-layout on visibility/resize/mount changes
+- [x] `MaskGroup` (CSS alpha masking with OpenGL device-profile gating + bitmap dimension dispatch) and `BoundingTracker` (live bounding-rect reporting scaled back to 1920×1080 stage coordinates)
+- [x] Preview HUD / Inspector overlay (`attachDevHud` / `mountRsgApp(..., { hud: true })`): collapsible (`F12` / floating pill outside stage) on-screen virtual remote, live focus-bounds overlay toggle, SceneGraph tree & props inspector, and device profile switcher
+- [x] Optional Vite CORS dev proxy helper (`corsProxy` option in `@rsg-web/vite-plugin` + `@rsg-web/vite-plugin/client` browser fetch helper) for previewing apps that fetch remote JSON/media endpoints
 
 ## Phase 3 — Text Fidelity & Ecosystem
 

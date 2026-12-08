@@ -9,7 +9,18 @@ export {
 } from "./animation";
 export { resolveAssetUrl } from "./assets";
 export { createAudioController, type AudioController, type AudioLikeNode } from "./audio";
-export { mountRsgApp, type MountedRsgApp, type MountRsgAppOptions } from "./bootstrap";
+export {
+  cleanupBoundingTracker,
+  measureBoundingTrackerRect,
+  syncBoundingTracker,
+  type BoundingTrackerContext,
+} from "./boundingTracker";
+export {
+  mountRsgApp,
+  type MountedRsgApp,
+  type MountHudOptions,
+  type MountRsgAppOptions,
+} from "./bootstrap";
 export { parseRsgColor } from "./color";
 export {
   createDialogManager,
@@ -20,23 +31,45 @@ export {
 export { applyEffectStyles, type EffectProps } from "./effect";
 export { registerFontFace, resolveFontProp, type ResolvedFontStyle } from "./fonts";
 export {
+  attachDevHud,
+  DEFAULT_DEVICE_PROFILES,
+  type DevHudHandle,
+  type DevHudOptions,
+  type DeviceProfilePreset,
+} from "./hud";
+export {
   createKeyboardFocusBridge,
   type KeyboardFocusBridge,
   type KeyboardFocusBridgeOptions,
 } from "./input/focusBridge";
 export { createStringInterner } from "./interner";
 export {
+  cleanupLayoutGroup,
+  measureNodeInParent,
+  measureNodeInStage,
+  measureNodeLocalBounds,
+  syncLayoutGroup,
+  type BoundingRect,
+} from "./layoutGroup";
+export { cleanupMaskGroup, isOpenGlGraphicsPlatform, syncMaskGroup } from "./maskGroup";
+export {
   cleanupHostNode,
   createHostNode,
   isMetadataTag,
   METADATA_NODE_TAGS,
   syncNodeStyles,
+  syncNodeTransform,
   type HostNode,
   type HostPropValue,
   type SyncNodeContext,
 } from "./nodes";
 export { syncPosterNode, type PosterLikeNode } from "./poster";
-export { installRuntimeShims, type RuntimeShimOptions } from "./runtime/shims";
+export {
+  getRuntimeDeviceInfo,
+  installRuntimeShims,
+  updateRuntimeDeviceInfo,
+  type RuntimeShimOptions,
+} from "./runtime/shims";
 export { stopScrollingLabel, syncScrollingLabel } from "./scrollingLabel";
 export {
   createStage,

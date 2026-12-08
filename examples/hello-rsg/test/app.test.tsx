@@ -43,6 +43,8 @@ describe("examples/hello-rsg", () => {
 
     const homeCard = container.querySelector('[data-rsg-id="card-home"]') as HTMLElement;
     expect(homeCard.textContent).toContain("[ Home ]");
+    // LayoutGroup centers 3 cards (480px each + 60px gaps = 1560px) around x = 0: [-780, -240, 300].
+    expect(homeCard.style.transform).toContain("translate(-780px, -140px)");
 
     bridge.dispatchKey(RemoteKey.Right, true);
     bridge.dispatchKey(RemoteKey.Right, false);
@@ -50,12 +52,60 @@ describe("examples/hello-rsg", () => {
 
     const browseCard = container.querySelector('[data-rsg-id="card-browse"]') as HTMLElement;
     expect(browseCard.textContent).toContain("[ Browse ]");
+    expect(browseCard.style.transform).toContain("translate(-240px, -140px)");
 
     bridge.dispatchKey(RemoteKey.Select, true);
     bridge.dispatchKey(RemoteKey.Select, false);
     await mounted.awaitTransaction();
 
     expect(status.textContent).toBe("Last selected: Browse");
+
+    mounted.dispose();
+  });
+
+  it("drives @roku-sdk/navigation focus via the HUD virtual remote", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+
+    const [keyEvent, setKeyEvent] = createSignal<RemoteKeyEvent | null>(null);
+    let handledKeys: Record<string, boolean> | undefined;
+
+    const bridge = createKeyboardFocusBridge({
+      onKeyEvent: (ev) => setKeyEvent(ev),
+      getHandledKeys: () => handledKeys,
+    });
+
+    const mounted = mountRsgApp(
+      () => (
+        <App
+          keyEvent={keyEvent()}
+          focusActive={true}
+          setHandledKeys={(keys) => {
+            handledKeys = keys;
+          }}
+        />
+      ),
+      { container, hud: { focusBridge: bridge, defaultOpen: true } }
+    );
+
+    await mounted.awaitTransaction();
+
+    const rightBtn = container.querySelector(
+      `[data-rsg-hud-key="${RemoteKey.Right}"]`
+    ) as HTMLButtonElement;
+    const okBtn = container.querySelector(
+      `[data-rsg-hud-key="${RemoteKey.Select}"]`
+    ) as HTMLButtonElement;
+
+    rightBtn.click();
+    await mounted.awaitTransaction();
+    rightBtn.click();
+    await mounted.awaitTransaction();
+    okBtn.click();
+    await mounted.awaitTransaction();
+
+    const status = container.querySelector('[data-rsg-id="status"]') as HTMLElement;
+    expect(status.textContent).toBe("Last selected: Settings");
 
     mounted.dispose();
   });

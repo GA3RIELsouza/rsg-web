@@ -1,4 +1,4 @@
-import { Group, Label, Rectangle } from "@roku-sdk/components";
+import { Group, Label, LayoutGroup, Rectangle } from "@roku-sdk/components";
 import { RemoteKey, type RemoteKeyEvent } from "@roku-sdk/interfaces";
 import { onPress, RootFocusBoundary, useFocusable } from "@roku-sdk/navigation";
 import { createSignal, For } from "@roku-sdk/solid";
@@ -24,7 +24,6 @@ const CARDS: CardItem[] = [
 
 function FocusCard(props: {
   item: CardItem;
-  index: number;
   onSelect: (title: string) => void;
 }) {
   const { isFocused, ref } = useFocusable({
@@ -34,10 +33,8 @@ function FocusCard(props: {
     },
   });
 
-  const x = () => 160 + props.index * 540;
-
   return (
-    <Group ref={ref} id={props.item.id} translation={[x(), 360]}>
+    <Group ref={ref} id={props.item.id}>
       <Rectangle
         width={480}
         height={280}
@@ -83,13 +80,21 @@ export function App(props: HelloRsgAppProps) {
           width={1600}
           height={48}
           color="0x94A3B8FF"
-          text="Use Left / Right arrows to move focus and Enter (OK) to select a card."
+          text="Use Left / Right arrows to move focus, Enter (OK) to select, and F12 to toggle the Dev HUD."
         />
-        <For each={CARDS}>
-          {(item, index) => (
-            <FocusCard item={item} index={index()} onSelect={setSelected} />
-          )}
-        </For>
+        <LayoutGroup
+          id="card-row"
+          translation={[960, 500]}
+          layoutDirection="horiz"
+          horizAlignment="center"
+          vertAlignment="center"
+          itemSpacings={[60]}
+          addItemSpacingAfterChild={false}
+        >
+          <For each={CARDS}>
+            {(item) => <FocusCard item={item} onSelect={setSelected} />}
+          </For>
+        </LayoutGroup>
         <Label
           id="status"
           translation={[160, 740]}

@@ -47,7 +47,8 @@ function mapMaskSize(mode: unknown): string {
 export function syncPosterNode(
   node: PosterLikeNode,
   pkgBaseUrl: string,
-  dispatchFieldChange: PosterFieldDispatcher
+  dispatchFieldChange: PosterFieldDispatcher,
+  onIntrinsicSizeChange?: (nodeRef: object) => void
 ): void {
   const el = node.element;
   if (!el) {
@@ -99,6 +100,7 @@ export function syncPosterNode(
         dispatchFieldChange(node.ref, "bitmapHeight", img!.naturalHeight);
       }
       dispatchFieldChange(node.ref, "loadStatus", "ready");
+      onIntrinsicSizeChange?.(node.ref);
     });
     img.addEventListener("error", () => {
       dispatchFieldChange(node.ref, "loadStatus", "failed");

@@ -7,11 +7,14 @@ import { makeSolidRenderer, type JSX } from "@roku-sdk/solid";
 import { provideRenderAnchor } from "@roku-sdk/solid/internal";
 import { makeStructuredDataHandler } from "@roku-sdk/ts-core";
 
+import { attachDevHud, type DevHudHandle, type DevHudOptions } from "./hud";
 import { createStringInterner } from "./interner";
 import { installRuntimeShims, type RuntimeShimOptions } from "./runtime/shims";
 import { createStage, type StageHandle, type StageOptions } from "./stage";
 import { createBrowserTransactionApi } from "./transaction";
 import { createDomTreeHost, type DomTreeHost } from "./treeApi";
+
+export type MountHudOptions = Omit<DevHudOptions, "stage" | "host">;
 
 export interface MountRsgAppOptions {
   container: HTMLElement;
@@ -19,12 +22,14 @@ export interface MountRsgAppOptions {
   runtime?: RuntimeShimOptions;
   pkgBaseUrl?: string;
   onModalOpenChange?: (isOpen: boolean) => void;
+  hud?: boolean | MountHudOptions;
 }
 
 export interface MountedRsgApp {
   anchorNode: AnchorNode;
   stage: StageHandle;
   host: DomTreeHost;
+  hud?: DevHudHandle;
   awaitTransaction: () => Promise<void>;
   isModalOpen: () => boolean;
   dispose: () => void;
@@ -46,9 +51,19 @@ export function mountRsgApp(
   const stage = createStage(options.container, options.stage);
   const host = createDomTreeHost(stage.root, incomingSDApi, outgoingSDApi, {
     stage: stage.stage,
+    stageWidth: stage.width,
+    stageHeight: stage.height,
     pkgBaseUrl: options.pkgBaseUrl,
     onModalOpenChange: options.onModalOpenChange,
   });
+
+  const hud = options.hud
+    ? attachDevHud({
+        stage,
+        host,
+        ...(typeof options.hud === "object" ? options.hud : {}),
+      })
+    : undefined;
 
   let active = true;
   registerPreCommitHook(() => {
@@ -74,6 +89,7 @@ export function mountRsgApp(
     anchorNode: host.anchorNode,
     stage,
     host,
+    hud,
     awaitTransaction: transactionApi.awaitTransaction,
     isModalOpen: () => host.isModalOpen(),
     dispose: () => {
@@ -81,6 +97,7 @@ export function mountRsgApp(
         return;
       }
       active = false;
+      hud?.destroy();
       disposeSolid();
       host.dispose();
       stage.destroy();

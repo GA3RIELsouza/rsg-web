@@ -38,5 +38,8 @@ mountRsgApp(
     stage: {
       backgroundColor: "#0f1117",
     },
+    hud: {
+      focusBridge: bridge,
+    },
   }
 );

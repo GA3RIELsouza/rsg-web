@@ -14,7 +14,14 @@ import {
 
 import { createAnimationController } from "./animation";
 import { createAudioController } from "./audio";
+import {
+  cleanupBoundingTracker,
+  syncBoundingTracker,
+  type BoundingTrackerContext,
+} from "./boundingTracker";
 import { createDialogManager } from "./dialog";
+import { cleanupLayoutGroup, syncLayoutGroup } from "./layoutGroup";
+import { cleanupMaskGroup, syncMaskGroup } from "./maskGroup";
 import {
   cleanupHostNode,
   createHostNode,
@@ -23,9 +30,12 @@ import {
   type HostPropValue,
   type SyncNodeContext,
 } from "./nodes";
+import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH } from "./stage";
 
 export interface DomTreeHostOptions {
   stage?: HTMLElement;
+  stageWidth?: number;
+  stageHeight?: number;
   pkgBaseUrl?: string;
   onModalOpenChange?: (isOpen: boolean) => void;
 }
@@ -37,6 +47,8 @@ export interface DomTreeHost {
   treeManipulationApi: TreeManipulationApi;
   setFieldChangeHandler: (handler: NodeFieldChangeEvent) => void;
   commitTransaction: () => void;
+  resyncAll: () => void;
+  onCommit: (listener: () => void) => () => void;
   getNode: (ref: object) => HostNode | undefined;
   findNodeById: (id: string) => HostNode | undefined;
   dispatchFieldChange: (nodeRef: TmNodeRef, fieldName: string, value: unknown) => boolean;
@@ -46,6 +58,17 @@ export interface DomTreeHost {
 
 const ANIMATION_TAGS = new Set(["animation", "sequentialAnimation", "parallelAnimation"]);
 const MODAL_TAGS = new Set(["modal", "modal-dialog"]);
+const ANCESTOR_SYNC_TAGS = new Set(["layoutGroup", "maskGroup", "bounding-tracker"]);
+
+function getNodeDepth(node: HostNode): number {
+  let depth = 0;
+  let curr = node.parent;
+  while (curr) {
+    depth++;
+    curr = curr.parent;
+  }
+  return depth;
+}
 
 function findNextDomSibling(parent: HostNode, fromIndex: number): HTMLElement | null {
   for (let i = fromIndex; i < parent.children.length; i++) {
@@ -65,6 +88,8 @@ export function createDomTreeHost(
 ): DomTreeHost {
   const doc = stageRoot.ownerDocument;
   const stageEl = options.stage ?? stageRoot;
+  const stageWidth = options.stageWidth ?? DEFAULT_STAGE_WIDTH;
+  const stageHeight = options.stageHeight ?? DEFAULT_STAGE_HEIGHT;
   const pkgBaseUrl = options.pkgBaseUrl ?? "";
   const sdHelper = createSDHelper(incomingSDApi);
   const anchorNodeRef: AnNodeRef = {};
@@ -97,6 +122,8 @@ export function createDomTreeHost(
   let fieldChangeHandler: NodeFieldChangeEvent | undefined;
   let queuedOps: Array<() => void> = [];
   const dirtyNodes = new Set<HostNode>();
+  const commitListeners = new Set<() => void>();
+  let disposed = false;
 
   const queueOp = (op: () => void) => {
     queuedOps.push(op);
@@ -154,9 +181,58 @@ export function createDomTreeHost(
     }
   };
 
+  const syncAncestorsNow = (startNode: HostNode) => {
+    if (disposed) {
+      return;
+    }
+    const layouts: HostNode[] = [];
+    const masks: HostNode[] = [];
+    const trackers: HostNode[] = [];
+
+    let curr: HostNode | null = startNode;
+    while (curr) {
+      if (curr.tag === "layoutGroup") {
+        layouts.push(curr);
+      } else if (curr.tag === "maskGroup") {
+        masks.push(curr);
+      } else if (curr.tag === "bounding-tracker") {
+        trackers.push(curr);
+      }
+      curr = curr.parent;
+    }
+
+    for (const lg of layouts) {
+      syncLayoutGroup(lg, handleAsyncResize);
+    }
+    for (const mg of masks) {
+      syncMaskGroup(mg, pkgBaseUrl, dispatchFieldChange);
+    }
+    for (const bt of trackers) {
+      syncBoundingTracker(bt, boundingTrackerContext);
+    }
+  };
+
+  const handleAsyncResize = (node: HostNode) => {
+    syncAncestorsNow(node);
+  };
+
+  const boundingTrackerContext: BoundingTrackerContext = {
+    stage: stageEl,
+    stageWidth,
+    stageHeight,
+    dispatchFieldChange,
+    onChildResize: handleAsyncResize,
+  };
+
   const syncContext: SyncNodeContext = {
     pkgBaseUrl,
     dispatchFieldChange,
+    onIntrinsicSizeChange: (nodeRef) => {
+      const node = nodes.get(nodeRef);
+      if (node && node.parent) {
+        syncAncestorsNow(node.parent);
+      }
+    },
   };
 
   const findNodeById = (id: string): HostNode | undefined => {
@@ -174,6 +250,9 @@ export function createDomTreeHost(
       const hostNode = target as HostNode;
       hostNode.props[field] = value;
       syncNodeStyles(hostNode, syncContext);
+      if (hostNode.parent) {
+        syncAncestorsNow(hostNode.parent);
+      }
     },
     dispatchFieldChange,
   });
@@ -225,11 +304,79 @@ export function createDomTreeHost(
           }
         }
       }
-      if (MODAL_TAGS.has(ancestor.tag) || ANIMATION_TAGS.has(ancestor.tag) || ancestor.tag === "audio") {
+      if (
+        MODAL_TAGS.has(ancestor.tag) ||
+        ANIMATION_TAGS.has(ancestor.tag) ||
+        ANCESTOR_SYNC_TAGS.has(ancestor.tag) ||
+        ancestor.tag === "audio"
+      ) {
         dirtyNodes.add(ancestor);
       }
       ancestor = ancestor.parent;
     }
+  };
+
+  const notifyCommitListeners = () => {
+    for (const listener of commitListeners) {
+      try {
+        listener();
+      } catch {
+        // Keep host commits resilient to observer errors.
+      }
+    }
+  };
+
+  const flushDirtyNodes = () => {
+    const toSync = Array.from(dirtyNodes);
+    dirtyNodes.clear();
+
+    const layoutGroups: HostNode[] = [];
+    const maskGroups: HostNode[] = [];
+    const boundingTrackers: HostNode[] = [];
+
+    for (const node of toSync) {
+      if (node.element) {
+        syncNodeStyles(node, syncContext);
+        if (node.tag === "layoutGroup") {
+          layoutGroups.push(node);
+        } else if (node.tag === "maskGroup") {
+          maskGroups.push(node);
+        } else if (node.tag === "bounding-tracker") {
+          boundingTrackers.push(node);
+        }
+      } else if (ANIMATION_TAGS.has(node.tag)) {
+        animationController.syncAnimationNode(node);
+      } else if (node.tag === "audio") {
+        audioController.syncAudioNode(node);
+      } else if (MODAL_TAGS.has(node.tag)) {
+        dialogManager.syncModalNode(node);
+      }
+    }
+
+    if (layoutGroups.length > 0) {
+      // Lay out nested LayoutGroups deepest-first so parent groups measure final child bounds.
+      layoutGroups.sort((a, b) => getNodeDepth(b) - getNodeDepth(a));
+      const trackerSet = new Set(boundingTrackers);
+      for (const lg of layoutGroups) {
+        syncLayoutGroup(lg, handleAsyncResize);
+        for (const child of lg.children) {
+          if (child.tag === "bounding-tracker" && !trackerSet.has(child)) {
+            trackerSet.add(child);
+            boundingTrackers.push(child);
+          }
+        }
+      }
+    }
+
+    for (const mg of maskGroups) {
+      syncMaskGroup(mg, pkgBaseUrl, dispatchFieldChange);
+    }
+
+    for (const bt of boundingTrackers) {
+      syncBoundingTracker(bt, boundingTrackerContext);
+    }
+
+    notifyCommitListeners();
   };
 
   const commitTransaction = () => {
@@ -242,19 +389,17 @@ export function createDomTreeHost(
       op();
     }
 
-    const toSync = Array.from(dirtyNodes);
-    dirtyNodes.clear();
+    flushDirtyNodes();
+  };
 
-    for (const node of toSync) {
-      if (node.element) {
-        syncNodeStyles(node, syncContext);
-      } else if (ANIMATION_TAGS.has(node.tag)) {
-        animationController.syncAnimationNode(node);
-      } else if (node.tag === "audio") {
-        audioController.syncAudioNode(node);
-      } else if (MODAL_TAGS.has(node.tag)) {
-        dialogManager.syncModalNode(node);
+  const resyncAll = () => {
+    for (const node of nodes.values()) {
+      if (node !== rootNode) {
+        dirtyNodes.add(node);
       }
+    }
+    if (dirtyNodes.size > 0) {
+      flushDirtyNodes();
     }
   };
 
@@ -279,7 +424,13 @@ export function createDomTreeHost(
 
   const cleanupSubtree = (node: HostNode) => {
     cleanupHostNode(node);
-    if (ANIMATION_TAGS.has(node.tag)) {
+    if (node.tag === "layoutGroup") {
+      cleanupLayoutGroup(node);
+    } else if (node.tag === "maskGroup") {
+      cleanupMaskGroup(node);
+    } else if (node.tag === "bounding-tracker") {
+      cleanupBoundingTracker(node);
+    } else if (ANIMATION_TAGS.has(node.tag)) {
       animationController.removeAnimationNode(node);
     } else if (node.tag === "audio") {
       audioController.removeAudioNode(node);
@@ -316,10 +467,16 @@ export function createDomTreeHost(
           return;
         }
         if (child.parent) {
-          const prevIdx = child.parent.children.indexOf(child);
+          const prevParent = child.parent;
+          const prevIdx = prevParent.children.indexOf(child);
           if (prevIdx !== -1) {
-            child.parent.children.splice(prevIdx, 1);
+            prevParent.children.splice(prevIdx, 1);
           }
+          if (prevParent.tag === "layoutGroup") {
+            child.layoutTranslation = null;
+            markDirtyWithDependents(child);
+          }
+          markDirtyWithDependents(prevParent);
         }
         child.parent = parent;
         parent.children.push(child);
@@ -339,10 +496,16 @@ export function createDomTreeHost(
           return;
         }
         if (newChild.parent) {
-          const prevIdx = newChild.parent.children.indexOf(newChild);
+          const prevParent = newChild.parent;
+          const prevIdx = prevParent.children.indexOf(newChild);
           if (prevIdx !== -1) {
-            newChild.parent.children.splice(prevIdx, 1);
+            prevParent.children.splice(prevIdx, 1);
           }
+          if (prevParent.tag === "layoutGroup") {
+            newChild.layoutTranslation = null;
+            markDirtyWithDependents(newChild);
+          }
+          markDirtyWithDependents(prevParent);
         }
         const index = parent.children.indexOf(existingChild);
         if (index === -1) {
@@ -376,6 +539,7 @@ export function createDomTreeHost(
           parent.children.splice(index, 1);
         }
         child.parent = null;
+        child.layoutTranslation = null;
         child.element?.remove();
         cleanupSubtree(child);
         observedFields.delete(childRef);
@@ -498,6 +662,14 @@ export function createDomTreeHost(
         observedFields.set(nodeRef, fields);
       }
       fields.add(fieldName);
+      if (fieldName === "boundsChange") {
+        queueOp(() => {
+          const node = nodes.get(nodeRef);
+          if (node) {
+            dirtyNodes.add(node);
+          }
+        });
+      }
     },
 
     unregisterFieldHandler: (_anchorNodeRef, nodeRef, fieldRef) => {
@@ -522,16 +694,32 @@ export function createDomTreeHost(
       fieldChangeHandler = handler;
     },
     commitTransaction,
+    resyncAll,
+    onCommit: (listener) => {
+      commitListeners.add(listener);
+      return () => {
+        commitListeners.delete(listener);
+      };
+    },
     getNode: (ref) => nodes.get(ref),
     findNodeById,
     dispatchFieldChange,
     isModalOpen: () => dialogManager.isModalOpen(),
     dispose: () => {
+      disposed = true;
+      commitListeners.clear();
       animationController.dispose();
       audioController.dispose();
       dialogManager.dispose();
       for (const node of nodes.values()) {
         cleanupHostNode(node);
+        if (node.tag === "layoutGroup") {
+          cleanupLayoutGroup(node);
+        } else if (node.tag === "maskGroup") {
+          cleanupMaskGroup(node);
+        } else if (node.tag === "bounding-tracker") {
+          cleanupBoundingTracker(node);
+        }
       }
       nodes.clear();
       observedFields.clear();

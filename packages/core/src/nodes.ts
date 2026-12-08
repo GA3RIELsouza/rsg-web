@@ -54,11 +54,14 @@ export interface HostNode {
   parent: HostNode | null;
   children: HostNode[];
   focused: boolean;
+  layoutTranslation?: [number, number] | null;
+  layoutBounds?: { x: number; y: number; width: number; height: number };
 }
 
 export interface SyncNodeContext {
   pkgBaseUrl: string;
   dispatchFieldChange: PosterFieldDispatcher;
+  onIntrinsicSizeChange?: (nodeRef: object) => void;
 }
 
 const DEFAULT_SYNC_CONTEXT: SyncNodeContext = {
@@ -180,6 +183,31 @@ function syncLabelAlignment(el: HTMLElement, props: Record<string, HostPropValue
     horizAlign === "center" ? "center" : horizAlign === "right" ? "right" : "left";
 }
 
+export function syncNodeTransform(node: HostNode): void {
+  const el = node.element;
+  if (!el) {
+    return;
+  }
+  const { props } = node;
+  const transforms: string[] = [];
+  const translation = node.layoutTranslation ?? asNumberTuple(props.translation);
+  if (translation) {
+    transforms.push(`translate(${translation[0]}px, ${translation[1]}px)`);
+  }
+  const scale = asNumberTuple(props.scale);
+  if (scale) {
+    transforms.push(`scale(${scale[0]}, ${scale[1]})`);
+  }
+  if (typeof props.rotation === "number" && props.rotation !== 0) {
+    // SceneGraph rotation is counter-clockwise in radians; CSS rotate is clockwise.
+    transforms.push(`rotate(${-props.rotation}rad)`);
+  }
+  el.style.transform = transforms.length > 0 ? transforms.join(" ") : "";
+
+  const center = asNumberTuple(props.scaleRotateCenter);
+  el.style.transformOrigin = center ? `${center[0]}px ${center[1]}px` : "0 0";
+}
+
 export function syncNodeStyles(
   node: HostNode,
   context: SyncNodeContext = DEFAULT_SYNC_CONTEXT
@@ -229,23 +257,7 @@ export function syncNodeStyles(
     el.style.height = height !== undefined && height > 0 ? `${height}px` : "auto";
   }
 
-  const transforms: string[] = [];
-  const translation = asNumberTuple(props.translation);
-  if (translation) {
-    transforms.push(`translate(${translation[0]}px, ${translation[1]}px)`);
-  }
-  const scale = asNumberTuple(props.scale);
-  if (scale) {
-    transforms.push(`scale(${scale[0]}, ${scale[1]})`);
-  }
-  if (typeof props.rotation === "number" && props.rotation !== 0) {
-    // SceneGraph rotation is counter-clockwise in radians; CSS rotate is clockwise.
-    transforms.push(`rotate(${-props.rotation}rad)`);
-  }
-  el.style.transform = transforms.length > 0 ? transforms.join(" ") : "";
-
-  const center = asNumberTuple(props.scaleRotateCenter);
-  el.style.transformOrigin = center ? `${center[0]}px ${center[1]}px` : "0 0";
+  syncNodeTransform(node);
 
   if (typeof props.opacity === "number") {
     el.style.opacity = String(props.opacity);
@@ -271,7 +283,12 @@ export function syncNodeStyles(
     el.style.backgroundColor = cssColor ?? "#ffffff";
     applyEffectStyles(el, effectProp, el.ownerDocument);
   } else if (tag === "poster") {
-    syncPosterNode(node, context.pkgBaseUrl, context.dispatchFieldChange);
+    syncPosterNode(
+      node,
+      context.pkgBaseUrl,
+      context.dispatchFieldChange,
+      context.onIntrinsicSizeChange
+    );
     applyEffectStyles(el, effectProp, el.ownerDocument);
   } else if (isLabel) {
     syncTextTypography(el, props, context.pkgBaseUrl);

@@ -243,6 +243,7 @@ function createAppInfoShim(overrides: Partial<AppInfo> = {}): AppInfo {
 }
 
 let shimsInstalled = false;
+let activeDeviceInfo: DeviceInfo | null = null;
 
 export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
   installRokuCompat();
@@ -250,6 +251,7 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
   const features = options.features ?? {};
   const registry = createRegistryShim(options.registryPrefix ?? DEFAULT_REGISTRY_PREFIX);
   const deviceInfo = createDeviceInfoShim(options.deviceInfo);
+  activeDeviceInfo = deviceInfo;
   const appInfo = createAppInfoShim(options.appInfo);
   const loggerApi = createLoggerApiShim();
 
@@ -309,4 +311,25 @@ export function ensureRuntimeShims(): void {
   if (!shimsInstalled) {
     installRuntimeShims();
   }
+}
+
+export function getRuntimeDeviceInfo(): DeviceInfo | null {
+  return activeDeviceInfo;
+}
+
+export function updateRuntimeDeviceInfo(overrides: Partial<DeviceInfo>): DeviceInfo {
+  ensureRuntimeShims();
+  if (!activeDeviceInfo) {
+    activeDeviceInfo = createDeviceInfoShim(overrides);
+    return activeDeviceInfo;
+  }
+  const { osVersion, modelDetails, ...rest } = overrides;
+  Object.assign(activeDeviceInfo, rest);
+  if (osVersion) {
+    activeDeviceInfo.osVersion = { ...activeDeviceInfo.osVersion, ...osVersion };
+  }
+  if (modelDetails) {
+    activeDeviceInfo.modelDetails = { ...activeDeviceInfo.modelDetails, ...modelDetails };
+  }
+  return activeDeviceInfo;
 }

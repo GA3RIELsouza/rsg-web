@@ -25,8 +25,8 @@ flowchart LR
 
 | Package | Purpose |
 | --- | --- |
-| [`packages/core`](./packages/core) (`@rsg-web/core`) | Browser DOM renderer implementing `TreeManipulationApi`, transaction/interner/StructuredData plumbing, scaled 1920×1080 stage, keyboard focus bridge, and runtime singleton shims. |
-| [`packages/vite-plugin`](./packages/vite-plugin) (`@rsg-web/vite-plugin`) | Vite plugin compiling universal SolidJS JSX (`moduleName: "@roku-sdk/solid"`), transforming raw TSX in `@roku-sdk/*`, stubbing `.xml`/`.brs` imports, mapping `pkg:/` assets, and defining `__DEV__`. |
+| [`packages/core`](./packages/core) (`@rsg-web/core`) | Browser DOM renderer implementing `TreeManipulationApi`, transaction/interner/StructuredData plumbing, scaled 1920×1080 stage, `LayoutGroup` / `MaskGroup` / `BoundingTracker` / animation runtime, keyboard focus bridge, collapsible Dev HUD / Inspector (`attachDevHud`), and runtime singleton shims. |
+| [`packages/vite-plugin`](./packages/vite-plugin) (`@rsg-web/vite-plugin`) | Vite plugin compiling universal SolidJS JSX (`moduleName: "@roku-sdk/solid"`), transforming raw TSX in `@roku-sdk/*`, stubbing `.xml`/`.brs` imports, mapping `pkg:/` assets, defining `__DEV__`, and offering an opt-in dev-server CORS proxy (`corsProxy` + `@rsg-web/vite-plugin/client`). |
 | [`examples/hello-rsg`](./examples/hello-rsg) | Minimal runnable RSG 2.0 SolidJS app using real `@roku-sdk/solid`, `@roku-sdk/components`, and `@roku-sdk/navigation`. |
 
 ## Quickstart
@@ -41,7 +41,7 @@ pnpm build
 pnpm dev
 ```
 
-Open `http://localhost:5173` and use `ArrowLeft` / `ArrowRight` to move focus and `Enter` (`OK`) to select a card.
+Open `http://localhost:5173` and use `ArrowLeft` / `ArrowRight` to move focus, `Enter` (`OK`) to select a card, and `F12` (or the floating pill button) to toggle the Dev HUD / Inspector overlay.
 
 ## Scope & Non-Goals
 
