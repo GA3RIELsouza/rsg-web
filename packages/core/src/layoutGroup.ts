@@ -87,6 +87,15 @@ export function measureNodeLocalBounds(node: HostNode): BoundingRect {
     let w = explicitW > 0 ? explicitW : element.offsetWidth;
     let h = explicitH > 0 ? explicitH : element.offsetHeight;
 
+    if ((tag === "label" || tag === "simpleLabel") && node.measuredTextBounds) {
+      if (w === 0) {
+        w = node.measuredTextBounds.width;
+      }
+      if (h === 0) {
+        h = node.measuredTextBounds.height;
+      }
+    }
+
     if (tag === "poster" && (w === 0 || h === 0)) {
       const img = element.querySelector<HTMLImageElement>(":scope > [data-rsg-poster-img]");
       if (img) {

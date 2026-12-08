@@ -36,11 +36,11 @@ Goal: Layout containers, SceneGraph animation engine, and developer-friendly pre
 - [x] Preview HUD / Inspector overlay (`attachDevHud` / `mountRsgApp(..., { hud: true })`): collapsible (`F12` / floating pill outside stage) on-screen virtual remote, live focus-bounds overlay toggle, SceneGraph tree & props inspector, and device profile switcher
 - [x] Optional Vite CORS dev proxy helper (`corsProxy` option in `@rsg-web/vite-plugin` + `@rsg-web/vite-plugin/client` browser fetch helper) for previewing apps that fetch remote JSON/media endpoints
 
-## Phase 3 — Text Fidelity & Ecosystem
+## Phase 3 — Text Fidelity & Ecosystem (Complete)
 
 Goal: Production-grade text measurement, ecosystem package verification, automated visual testing, and public release.
 
-- [ ] High-fidelity text wrapping and ellipsization aligned with `@roku-sdk/text-layout`
-- [ ] Verification suite against `@roku-sdk/flex-grid` and `@roku-sdk/slideshow`
-- [ ] Automated Playwright visual regression harness for golden 1920×1080 snapshots
-- [ ] CI pipeline, changelog automation, and npm publishing for `@rsg-web/core` and `@rsg-web/vite-plugin`
+- [x] High-fidelity text wrapping and ellipsization aligned with `@roku-sdk/text-layout` (`textLayout.ts`, `onIsTextEllipsized`, `onWrappedLines`, `<SimpleLabel>` origins, and wrapped multi-line measurement in `LayoutGroup` & `BoundingTracker`)
+- [x] Verification suite against `@roku-sdk/flex-grid` and `@roku-sdk/slideshow` (including custom tween metadata controllers, pooled node reparenting, and `__SIGNAL__` / `optimizeDeps` plugin support)
+- [x] Automated Playwright visual regression harness for golden 1920×1080 snapshots (`pnpm test:visual` + clean-room showcase & dialog scenes)
+- [x] CI pipeline (`.github/workflows/ci.yml`), tag release workflow (`.github/workflows/release.yml`), `CHANGELOG.md`, and npm publish metadata for `@rsg-web/core` and `@rsg-web/vite-plugin`

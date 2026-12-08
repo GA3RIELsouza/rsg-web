@@ -39,6 +39,18 @@ const STUB_EXT_RE = /\.(xml|brs)(\?.*)?$/;
 const RSG_IMAGE_EXT_RE = /\.(png|jpe?g|webp)$/i;
 const PKG_URI_PREFIX = "pkg:/";
 const RSG_IMAGE_VIRTUAL_PREFIX = "\0rsg-web-image:";
+const SHIMS_SIDE_EFFECT_RE = /^[ \t]*import\s+["']@rsg-web\/core\/shims["']\s*;?[ \t]*$/gm;
+
+// babel-preset-solid prepends `@roku-sdk/solid` helper imports at line 1; keep `@rsg-web/core/shims`
+// ahead of them so `globalThis.roku` is populated before `@roku-sdk/common` evaluates.
+function hoistShimsImport(code: string): string {
+  const matches = code.match(SHIMS_SIDE_EFFECT_RE);
+  if (!matches || matches.length === 0) {
+    return code;
+  }
+  const withoutShims = code.replace(SHIMS_SIDE_EFFECT_RE, "");
+  return `import "@rsg-web/core/shims";\n${withoutShims.replace(/^\r?\n/, "")}`;
+}
 
 const DEFAULT_OPTIMIZE_EXCLUDE = [
   "@roku-sdk/solid",
@@ -49,6 +61,9 @@ const DEFAULT_OPTIMIZE_EXCLUDE = [
   "@roku-sdk/common",
   "@roku-sdk/interfaces",
   "@roku-sdk/ts-core",
+  "@roku-sdk/text-layout",
+  "@roku-sdk/flex-grid",
+  "@roku-sdk/slideshow",
 ];
 
 const DEFAULT_DEDUPE = [
@@ -198,6 +213,7 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
       return {
         define: {
           __DEV__: JSON.stringify(isDev),
+          __SIGNAL__: JSON.stringify(false),
           __BASE_LOG_LEVEL__: JSON.stringify(isDev ? "DEBUG" : "INFO"),
           __CURRENT_LOG_LEVEL__: JSON.stringify(isDev ? "WARN" : "ERROR"),
           ...userConfig.define,
@@ -329,7 +345,7 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
       }
 
       return {
-        code: result.code,
+        code: hoistShimsImport(result.code),
         map: result.map ?? null,
       };
     },

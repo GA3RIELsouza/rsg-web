@@ -21,6 +21,8 @@
     "solid-js": "^1.9.17"
   },
   "devDependencies": {
+    "@roku-sdk/flex-grid": "2.20.0",
+    "@roku-sdk/slideshow": "2.20.0",
     "@rsg-web/vite-plugin": "workspace:*",
     "vite": "^8.4.2"
   }

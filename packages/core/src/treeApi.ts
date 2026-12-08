@@ -31,6 +31,7 @@ import {
   type SyncNodeContext,
 } from "./nodes";
 import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH } from "./stage";
+import { createTweenController, TWEEN_NODE_TAGS } from "./tweens";
 
 export interface DomTreeHostOptions {
   stage?: HTMLElement;
@@ -233,6 +234,11 @@ export function createDomTreeHost(
         syncAncestorsNow(node.parent);
       }
     },
+    onFontLoaded: () => {
+      if (!disposed) {
+        resyncAll();
+      }
+    },
   };
 
   const findNodeById = (id: string): HostNode | undefined => {
@@ -254,6 +260,19 @@ export function createDomTreeHost(
         syncAncestorsNow(hostNode.parent);
       }
     },
+    dispatchFieldChange,
+  });
+
+  const tweenController = createTweenController({
+    findNodeById,
+    applyFieldValue: (target, field, value) => {
+      target.props[field] = value;
+      syncNodeStyles(target, syncContext);
+      if (target.parent) {
+        syncAncestorsNow(target.parent);
+      }
+    },
+    animationController,
     dispatchFieldChange,
   });
 
@@ -333,6 +352,7 @@ export function createDomTreeHost(
     const layoutGroups: HostNode[] = [];
     const maskGroups: HostNode[] = [];
     const boundingTrackers: HostNode[] = [];
+    const tweenNodes: HostNode[] = [];
 
     for (const node of toSync) {
       if (node.element) {
@@ -346,11 +366,17 @@ export function createDomTreeHost(
         }
       } else if (ANIMATION_TAGS.has(node.tag)) {
         animationController.syncAnimationNode(node);
+      } else if (TWEEN_NODE_TAGS.has(node.tag)) {
+        tweenNodes.push(node);
       } else if (node.tag === "audio") {
         audioController.syncAudioNode(node);
       } else if (MODAL_TAGS.has(node.tag)) {
         dialogManager.syncModalNode(node);
       }
+    }
+
+    for (const tn of tweenNodes) {
+      tweenController.syncTweenNode(tn);
     }
 
     if (layoutGroups.length > 0) {
@@ -432,6 +458,8 @@ export function createDomTreeHost(
       cleanupBoundingTracker(node);
     } else if (ANIMATION_TAGS.has(node.tag)) {
       animationController.removeAnimationNode(node);
+    } else if (TWEEN_NODE_TAGS.has(node.tag)) {
+      tweenController.removeTweenNode(node);
     } else if (node.tag === "audio") {
       audioController.removeAudioNode(node);
     } else if (MODAL_TAGS.has(node.tag)) {
@@ -483,6 +511,7 @@ export function createDomTreeHost(
         if (parent.element && child.element) {
           parent.element.appendChild(child.element);
         }
+        markDirtyWithDependents(child);
         markDirtyWithDependents(parent);
       });
     },
@@ -523,6 +552,7 @@ export function createDomTreeHost(
           const nextDomSibling = findNextDomSibling(parent, index + 1);
           parent.element.insertBefore(newChild.element, nextDomSibling);
         }
+        markDirtyWithDependents(newChild);
         markDirtyWithDependents(parent);
       });
     },
@@ -542,7 +572,6 @@ export function createDomTreeHost(
         child.layoutTranslation = null;
         child.element?.remove();
         cleanupSubtree(child);
-        observedFields.delete(childRef);
         markDirtyWithDependents(parent);
       });
     },
@@ -662,7 +691,11 @@ export function createDomTreeHost(
         observedFields.set(nodeRef, fields);
       }
       fields.add(fieldName);
-      if (fieldName === "boundsChange") {
+      if (
+        fieldName === "boundsChange" ||
+        fieldName === "isTextEllipsized" ||
+        fieldName === "wrappedLines"
+      ) {
         queueOp(() => {
           const node = nodes.get(nodeRef);
           if (node) {
@@ -708,6 +741,7 @@ export function createDomTreeHost(
     dispose: () => {
       disposed = true;
       commitListeners.clear();
+      tweenController.dispose();
       animationController.dispose();
       audioController.dispose();
       dialogManager.dispose();

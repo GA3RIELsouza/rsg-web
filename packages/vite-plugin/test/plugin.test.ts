@@ -27,6 +27,29 @@ describe("@rsg-web/vite-plugin", () => {
     expect(result!.code).toContain("createElement");
   });
 
+  it("keeps @rsg-web/core/shims ahead of Babel-injected @roku-sdk/solid imports", async () => {
+    const plugin = rsgWebPlugin();
+    const transform = plugin.transform as (
+      code: string,
+      id: string
+    ) => Promise<{ code: string; map: unknown } | null>;
+
+    const entrySource = `
+      import "@rsg-web/core/shims";
+      import { mountRsgApp } from "@rsg-web/core";
+      export function boot(container: HTMLElement) {
+        return mountRsgApp(() => <group />, { container });
+      }
+    `;
+
+    const result = await transform(entrySource, "/workspace/src/main.tsx");
+    expect(result).not.toBeNull();
+    const shimsIdx = result!.code.indexOf("@rsg-web/core/shims");
+    const solidIdx = result!.code.indexOf("@roku-sdk/solid");
+    expect(shimsIdx).toBeGreaterThanOrEqual(0);
+    expect(solidIdx).toBeGreaterThan(shimsIdx);
+  });
+
   it("transforms raw TSX inside node_modules/@roku-sdk/* and skips unrelated node_modules", async () => {
     const plugin = rsgWebPlugin();
     const transform = plugin.transform as (
@@ -123,7 +146,11 @@ describe("@rsg-web/vite-plugin", () => {
 
     const devCfg = configFn({}, { command: "serve", mode: "development" });
     expect(devCfg.define.__DEV__).toBe("true");
+    expect(devCfg.define.__SIGNAL__).toBe("false");
     expect(devCfg.optimizeDeps.exclude).toContain("@roku-sdk/components");
+    expect(devCfg.optimizeDeps.exclude).toContain("@roku-sdk/text-layout");
+    expect(devCfg.optimizeDeps.exclude).toContain("@roku-sdk/flex-grid");
+    expect(devCfg.optimizeDeps.exclude).toContain("@roku-sdk/slideshow");
 
     const prodCfg = configFn({}, { command: "build", mode: "production" });
     expect(prodCfg.define.__DEV__).toBe("false");

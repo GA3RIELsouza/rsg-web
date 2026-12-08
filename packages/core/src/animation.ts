@@ -161,7 +161,13 @@ function applyInterpolator(
 
   const targetId = targetExpr.slice(0, dot);
   const field = targetExpr.slice(dot + 1);
-  const target = callbacks.findNodeById(targetId);
+  const directTarget =
+    interp.props.__targetNode &&
+    typeof interp.props.__targetNode === "object" &&
+    "props" in interp.props.__targetNode
+      ? (interp.props.__targetNode as AnimatableNode)
+      : undefined;
+  const target = callbacks.findNodeById(targetId) ?? directTarget;
   if (!target) {
     return;
   }

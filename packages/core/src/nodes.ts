@@ -1,8 +1,13 @@
 import { parseRsgColor } from "./color";
 import { applyEffectStyles } from "./effect";
-import { resolveFontProp } from "./fonts";
+import {
+  resolveFontProp,
+  resolveSimpleLabelFont,
+  type ResolvedFontStyle,
+} from "./fonts";
 import { syncPosterNode, type PosterFieldDispatcher } from "./poster";
 import { stopScrollingLabel, syncScrollingLabel } from "./scrollingLabel";
+import { cleanupLabelState, createTextMeasurer, syncLabelLayoutDom } from "./textLayout";
 
 export const METADATA_NODE_TAGS = new Set<string>([
   "font",
@@ -14,6 +19,11 @@ export const METADATA_NODE_TAGS = new Set<string>([
   "floatFieldInterpolator",
   "vector2dFieldInterpolator",
   "colorFieldInterpolator",
+  "gridTween",
+  "floatTween",
+  "tweenFloat",
+  "gridEngineScaleTween",
+  "slideshowTween",
   "rsgPalette",
   "audio",
   "soundEffect",
@@ -56,12 +66,14 @@ export interface HostNode {
   focused: boolean;
   layoutTranslation?: [number, number] | null;
   layoutBounds?: { x: number; y: number; width: number; height: number };
+  measuredTextBounds?: { width: number; height: number };
 }
 
 export interface SyncNodeContext {
   pkgBaseUrl: string;
   dispatchFieldChange: PosterFieldDispatcher;
   onIntrinsicSizeChange?: (nodeRef: object) => void;
+  onFontLoaded?: () => void;
 }
 
 const DEFAULT_SYNC_CONTEXT: SyncNodeContext = {
@@ -112,6 +124,9 @@ export function cleanupHostNode(node: HostNode): void {
   if (node.element && node.tag === "scrollingLabel") {
     stopScrollingLabel(node.element);
   }
+  if (node.tag === "label" || node.tag === "simpleLabel") {
+    cleanupLabelState(node);
+  }
 }
 
 function asNumberTuple(value: unknown): [number, number] | undefined {
@@ -151,12 +166,11 @@ function getOrCreateLabelSpan(el: HTMLElement): HTMLSpanElement {
   return span;
 }
 
-function syncTextTypography(
+function applyResolvedFontStyle(
   el: HTMLElement,
-  props: Record<string, HostPropValue>,
-  pkgBaseUrl: string
+  font: ResolvedFontStyle | null,
+  color: HostPropValue
 ): void {
-  const font = resolveFontProp(props.font, el.ownerDocument, pkgBaseUrl);
   if (font) {
     el.style.fontFamily = font.fontFamily;
     el.style.fontSize = `${font.fontSize}px`;
@@ -167,8 +181,19 @@ function syncTextTypography(
     el.style.fontWeight = "normal";
   }
 
-  const cssColor = parseRsgColor(props.color as string | number | null | undefined);
+  const cssColor = parseRsgColor(color as string | number | null | undefined);
   el.style.color = cssColor ?? "#ffffff";
+}
+
+function syncTextTypography(
+  el: HTMLElement,
+  props: Record<string, HostPropValue>,
+  pkgBaseUrl: string,
+  onFontLoaded?: () => void
+): ResolvedFontStyle | null {
+  const font = resolveFontProp(props.font, el.ownerDocument, pkgBaseUrl, onFontLoaded);
+  applyResolvedFontStyle(el, font, props.color);
+  return font;
 }
 
 function syncLabelAlignment(el: HTMLElement, props: Record<string, HostPropValue>): void {
@@ -201,6 +226,22 @@ export function syncNodeTransform(node: HostNode): void {
   if (typeof props.rotation === "number" && props.rotation !== 0) {
     // SceneGraph rotation is counter-clockwise in radians; CSS rotate is clockwise.
     transforms.push(`rotate(${-props.rotation}rad)`);
+  }
+  if (node.tag === "simpleLabel") {
+    const horizOrigin = typeof props.horizOrigin === "string" ? props.horizOrigin : "left";
+    const vertOrigin = typeof props.vertOrigin === "string" ? props.vertOrigin : "top";
+    const ox = horizOrigin === "center" ? "-50%" : horizOrigin === "right" ? "-100%" : "0%";
+    const oy =
+      vertOrigin === "center"
+        ? "-50%"
+        : vertOrigin === "bottom"
+          ? "-100%"
+          : vertOrigin === "baseline"
+            ? "-80%"
+            : "0%";
+    if (ox !== "0%" || oy !== "0%") {
+      transforms.push(`translate(${ox}, ${oy})`);
+    }
   }
   el.style.transform = transforms.length > 0 ? transforms.join(" ") : "";
 
@@ -290,59 +331,38 @@ export function syncNodeStyles(
       context.onIntrinsicSizeChange
     );
     applyEffectStyles(el, effectProp, el.ownerDocument);
-  } else if (isLabel) {
-    syncTextTypography(el, props, context.pkgBaseUrl);
+  } else if (tag === "label") {
+    const font = syncTextTypography(el, props, context.pkgBaseUrl, context.onFontLoaded);
     syncLabelAlignment(el, props);
     const span = getOrCreateLabelSpan(el);
-    span.textContent = typeof props.text === "string" ? props.text : "";
-
-    const hasExplicitWidth = typeof width === "number" && width > 0;
-    const wrap = props.wrap === true;
-    const lineLimit =
-      typeof props.maxLines === "number" && props.maxLines > 0
-        ? props.maxLines
-        : typeof props.numLines === "number" && props.numLines > 0
-          ? props.numLines
-          : 0;
-
-    if (wrap) {
-      span.style.whiteSpace = "pre-wrap";
-      span.style.overflowWrap = "break-word";
-      span.style.width = hasExplicitWidth ? "100%" : "auto";
-      span.style.maxWidth = hasExplicitWidth ? "100%" : "none";
-      if (lineLimit > 0) {
-        span.dataset.rsgMaxLines = String(lineLimit);
-        span.style.display = "-webkit-box";
-        span.style.setProperty("-webkit-box-orient", "vertical");
-        span.style.setProperty("-webkit-line-clamp", String(lineLimit));
-        span.style.overflow = "hidden";
-        span.style.textOverflow = "ellipsis";
-      } else {
-        delete span.dataset.rsgMaxLines;
-        span.style.display = "block";
-        span.style.removeProperty("-webkit-box-orient");
-        span.style.removeProperty("-webkit-line-clamp");
-        span.style.overflow = height && height > 0 ? "hidden" : "visible";
-        span.style.textOverflow = "";
-      }
-    } else {
-      delete span.dataset.rsgMaxLines;
-      span.style.display = "block";
-      span.style.whiteSpace = "pre";
-      span.style.removeProperty("-webkit-box-orient");
-      span.style.removeProperty("-webkit-line-clamp");
-      if (hasExplicitWidth) {
-        span.style.maxWidth = "100%";
-        span.style.overflow = "hidden";
-        span.style.textOverflow = "ellipsis";
-      } else {
-        span.style.maxWidth = "none";
-        span.style.overflow = "visible";
-        span.style.textOverflow = "";
-      }
-    }
+    syncLabelLayoutDom(node, el, span, font, context.dispatchFieldChange);
+  } else if (tag === "simpleLabel") {
+    const font = resolveSimpleLabelFont(
+      props.fontUri ?? props.font,
+      props.fontSize,
+      el.ownerDocument,
+      context.pkgBaseUrl,
+      context.onFontLoaded
+    );
+    applyResolvedFontStyle(el, font, props.color);
+    syncLabelAlignment(el, props);
+    const span = getOrCreateLabelSpan(el);
+    const rawText = typeof props.text === "string" ? props.text : "";
+    const firstLineBreak = rawText.search(/[\r\n]/);
+    const singleLine = firstLineBreak >= 0 ? rawText.slice(0, firstLineBreak) : rawText;
+    const measurer = createTextMeasurer(font, el.ownerDocument);
+    node.measuredTextBounds = {
+      width: measurer.measureWidth(singleLine),
+      height: measurer.lineHeight,
+    };
+    el.style.lineHeight = `${measurer.lineHeight}px`;
+    span.style.display = "block";
+    span.style.whiteSpace = "pre";
+    span.style.overflow = "visible";
+    span.style.maxWidth = "none";
+    span.textContent = singleLine;
   } else if (isScrollingLabel) {
-    syncTextTypography(el, props, context.pkgBaseUrl);
+    syncTextTypography(el, props, context.pkgBaseUrl, context.onFontLoaded);
     syncLabelAlignment(el, props);
     const span = getOrCreateLabelSpan(el);
     span.textContent = typeof props.text === "string" ? props.text : "";

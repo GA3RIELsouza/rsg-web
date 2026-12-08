@@ -10,10 +10,13 @@
     "build:example": "pnpm --filter @rsg-web/example-hello-rsg build",
     "dev": "pnpm --filter @rsg-web/example-hello-rsg dev",
     "test": "vitest run",
+    "test:visual": "playwright test",
+    "test:visual:update": "playwright test --update-snapshots",
     "test:watch": "vitest",
     "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@roku-sdk/testing-library": "2.20.0",
     "@types/node": "^22.15.0",
     "happy-dom": "^21.0.4",

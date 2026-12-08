@@ -286,6 +286,8 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
     beginEvent: () => {},
     endEvent: () => {},
     instantEvent: () => {},
+    terminateFlow: () => {},
+    captureHeapGraph: () => {},
   };
   rokuGlobal.crypto = rokuGlobal.crypto ?? {
     getRandomBytes: (length: number): ArrayBuffer => {

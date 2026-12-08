@@ -29,7 +29,12 @@ export {
   type DialogTreeNode,
 } from "./dialog";
 export { applyEffectStyles, type EffectProps } from "./effect";
-export { registerFontFace, resolveFontProp, type ResolvedFontStyle } from "./fonts";
+export {
+  registerFontFace,
+  resolveFontProp,
+  resolveSimpleLabelFont,
+  type ResolvedFontStyle,
+} from "./fonts";
 export {
   attachDevHud,
   DEFAULT_DEVICE_PROFILES,
@@ -72,6 +77,16 @@ export {
 } from "./runtime/shims";
 export { stopScrollingLabel, syncScrollingLabel } from "./scrollingLabel";
 export {
+  cleanupLabelState,
+  computeLabelLayout,
+  createTextMeasurer,
+  estimateTextWidth,
+  normalizeEllipsizeOnBoundary,
+  syncLabelLayoutDom,
+  type LabelLayoutResult,
+  type TextMeasurer,
+} from "./textLayout";
+export {
   createStage,
   DEFAULT_STAGE_HEIGHT,
   DEFAULT_STAGE_WIDTH,
@@ -80,3 +95,9 @@ export {
 } from "./stage";
 export { createBrowserTransactionApi, type BrowserTransactionApi } from "./transaction";
 export { createDomTreeHost, type DomTreeHost, type DomTreeHostOptions } from "./treeApi";
+export {
+  createTweenController,
+  TWEEN_NODE_TAGS,
+  type TweenController,
+  type TweenHostCallbacks,
+} from "./tweens";

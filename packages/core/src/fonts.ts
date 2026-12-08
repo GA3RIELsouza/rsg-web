@@ -18,6 +18,16 @@ const SYSTEM_FONTS: Record<string, ResolvedFontStyle> = {
   "font:MediumBoldSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 28, fontWeight: "700" },
   "font:LargeSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 36, fontWeight: "400" },
   "font:LargeBoldSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 36, fontWeight: "700" },
+  "font:ExtraLargeSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 48, fontWeight: "400" },
+  "font:ExtraLargeBoldSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 48, fontWeight: "700" },
+  "font:CaptionFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 24, fontWeight: "400" },
+  "font:ClosedCaptionFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 24, fontWeight: "400" },
+  "font:ThemeFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 28, fontWeight: "400" },
+};
+
+const VARIABLE_SYSTEM_FONTS: Record<string, string> = {
+  "font:SystemFontFile": "400",
+  "font:BoldSystemFontFile": "700",
 };
 
 const docRegistries = new WeakMap<
@@ -49,7 +59,12 @@ function appendFontFaceRule(doc: Document, reg: ReturnType<typeof getDocRegistry
   reg.styleEl.appendChild(doc.createTextNode(rule));
 }
 
-export function registerFontFace(uri: string, doc: Document, pkgBaseUrl = ""): string {
+export function registerFontFace(
+  uri: string,
+  doc: Document,
+  pkgBaseUrl = "",
+  onFontLoaded?: () => void
+): string {
   const url = resolveAssetUrl(uri, pkgBaseUrl);
   const reg = getDocRegistry(doc);
   const existing = reg.uriToFamily.get(url);
@@ -65,7 +80,12 @@ export function registerFontFace(uri: string, doc: Document, pkgBaseUrl = ""): s
     try {
       const face = new FontFace(family, `url(${JSON.stringify(url)})`);
       doc.fonts.add(face);
-      void face.load().catch(() => {});
+      void face
+        .load()
+        .then(() => {
+          onFontLoaded?.();
+        })
+        .catch(() => {});
       registeredViaApi = true;
     } catch {
       registeredViaApi = false;
@@ -79,10 +99,49 @@ export function registerFontFace(uri: string, doc: Document, pkgBaseUrl = ""): s
   return family;
 }
 
+export function resolveSimpleLabelFont(
+  fontUri: unknown,
+  fontSize: unknown,
+  doc: Document,
+  pkgBaseUrl = "",
+  onFontLoaded?: () => void
+): ResolvedFontStyle {
+  const uri = typeof fontUri === "string" ? fontUri : "";
+  const explicitSize =
+    typeof fontSize === "number" && fontSize > 0 ? Math.max(1, Math.trunc(fontSize)) : 28;
+
+  if (!uri) {
+    return { fontFamily: SYSTEM_FONT_FAMILY, fontSize: explicitSize, fontWeight: "400" };
+  }
+  const fixedPreset = SYSTEM_FONTS[uri];
+  if (fixedPreset) {
+    // Fixed-size system fonts ignore fontSize in RSG SimpleLabel.
+    return fixedPreset;
+  }
+  const variableWeight = VARIABLE_SYSTEM_FONTS[uri];
+  if (variableWeight) {
+    return { fontFamily: SYSTEM_FONT_FAMILY, fontSize: explicitSize, fontWeight: variableWeight };
+  }
+  if (uri.startsWith("font:")) {
+    return {
+      fontFamily: SYSTEM_FONT_FAMILY,
+      fontSize: explicitSize,
+      fontWeight: uri.toLowerCase().includes("bold") ? "700" : "400",
+    };
+  }
+  const family = registerFontFace(uri, doc, pkgBaseUrl, onFontLoaded);
+  return {
+    fontFamily: `"${family}", ${SYSTEM_FONT_FAMILY}`,
+    fontSize: explicitSize,
+    fontWeight: "normal",
+  };
+}
+
 export function resolveFontProp(
   fontProp: unknown,
   doc: Document,
-  pkgBaseUrl = ""
+  pkgBaseUrl = "",
+  onFontLoaded?: () => void
 ): ResolvedFontStyle | null {
   if (!fontProp) {
     return null;
@@ -93,6 +152,10 @@ export function resolveFontProp(
     if (preset) {
       return preset;
     }
+    const variableWeight = VARIABLE_SYSTEM_FONTS[fontProp];
+    if (variableWeight) {
+      return { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 28, fontWeight: variableWeight };
+    }
     if (fontProp.startsWith("font:")) {
       return {
         fontFamily: SYSTEM_FONT_FAMILY,
@@ -100,7 +163,7 @@ export function resolveFontProp(
         fontWeight: fontProp.toLowerCase().includes("bold") ? "700" : "400",
       };
     }
-    const family = registerFontFace(fontProp, doc, pkgBaseUrl);
+    const family = registerFontFace(fontProp, doc, pkgBaseUrl, onFontLoaded);
     return { fontFamily: `"${family}", ${SYSTEM_FONT_FAMILY}`, fontSize: 28 };
   }
 
@@ -116,14 +179,18 @@ export function resolveFontProp(
     }
     if (uri.startsWith("font:")) {
       const preset = SYSTEM_FONTS[uri];
+      const variableWeight = VARIABLE_SYSTEM_FONTS[uri];
       return {
         fontFamily: SYSTEM_FONT_FAMILY,
         fontSize: size,
-        fontWeight: preset?.fontWeight ?? (uri.toLowerCase().includes("bold") ? "700" : "400"),
+        fontWeight:
+          preset?.fontWeight ??
+          variableWeight ??
+          (uri.toLowerCase().includes("bold") ? "700" : "400"),
       };
     }
 
-    const family = registerFontFace(uri, doc, pkgBaseUrl);
+    const family = registerFontFace(uri, doc, pkgBaseUrl, onFontLoaded);
     return {
       fontFamily: `"${family}", ${SYSTEM_FONT_FAMILY}`,
       fontSize: size,

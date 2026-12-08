@@ -1,9 +1,34 @@
 {
   "name": "@rsg-web/core",
   "version": "0.1.0",
-  "description": "Browser DOM renderer and runtime harness for RSG 2.0 SolidJS TypeScript applications",
+  "description": "Browser DOM renderer and local UI preview harness for RSG 2.0 SolidJS TypeScript applications",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GA3RIELsouza/rsg-web.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/GA3RIELsouza/rsg-web/tree/main/packages/core#readme",
+  "bugs": {
+    "url": "https://github.com/GA3RIELsouza/rsg-web/issues"
+  },
+  "keywords": [
+    "rsg",
+    "scenegraph",
+    "solid-js",
+    "tv-ui",
+    "renderer",
+    "preview",
+    "roku-sdk"
+  ],
+  "sideEffects": [
+    "./dist/index.js",
+    "./dist/runtime/autoInstall.js"
+  ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -17,13 +42,19 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepublishOnly": "pnpm run build && pnpm run typecheck"
   },
   "dependencies": {
+    "@roku-sdk/text-layout": "2.20.0",
     "@roku-sdk/ts-core": "2.20.0"
   },
   "peerDependencies": {
