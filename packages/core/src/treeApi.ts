@@ -32,12 +32,14 @@ import {
 } from "./nodes";
 import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH } from "./stage";
 import { createTweenController, TWEEN_NODE_TAGS } from "./tweens";
+import { createVideoController } from "./video";
 
 export interface DomTreeHostOptions {
   stage?: HTMLElement;
   stageWidth?: number;
   stageHeight?: number;
   pkgBaseUrl?: string;
+  defaultFontFamily?: string;
   onModalOpenChange?: (isOpen: boolean) => void;
 }
 
@@ -227,6 +229,9 @@ export function createDomTreeHost(
 
   const syncContext: SyncNodeContext = {
     pkgBaseUrl,
+    defaultFontFamily: options.defaultFontFamily,
+    stageWidth,
+    stageHeight,
     dispatchFieldChange,
     onIntrinsicSizeChange: (nodeRef) => {
       const node = nodes.get(nodeRef);
@@ -277,6 +282,10 @@ export function createDomTreeHost(
   });
 
   const audioController = createAudioController(pkgBaseUrl, dispatchFieldChange);
+  const videoController = createVideoController(pkgBaseUrl, dispatchFieldChange, {
+    stageWidth,
+    stageHeight,
+  });
 
   const dialogManager = createDialogManager({
     stage: stageEl,
@@ -327,7 +336,8 @@ export function createDomTreeHost(
         MODAL_TAGS.has(ancestor.tag) ||
         ANIMATION_TAGS.has(ancestor.tag) ||
         ANCESTOR_SYNC_TAGS.has(ancestor.tag) ||
-        ancestor.tag === "audio"
+        ancestor.tag === "audio" ||
+        ancestor.tag === "video"
       ) {
         dirtyNodes.add(ancestor);
       }
@@ -357,7 +367,9 @@ export function createDomTreeHost(
     for (const node of toSync) {
       if (node.element) {
         syncNodeStyles(node, syncContext);
-        if (node.tag === "layoutGroup") {
+        if (node.tag === "video") {
+          videoController.syncVideoNode(node);
+        } else if (node.tag === "layoutGroup") {
           layoutGroups.push(node);
         } else if (node.tag === "maskGroup") {
           maskGroups.push(node);
@@ -462,6 +474,8 @@ export function createDomTreeHost(
       tweenController.removeTweenNode(node);
     } else if (node.tag === "audio") {
       audioController.removeAudioNode(node);
+    } else if (node.tag === "video") {
+      videoController.removeVideoNode(node);
     } else if (MODAL_TAGS.has(node.tag)) {
       dialogManager.removeModalNode(node);
     }
@@ -744,6 +758,7 @@ export function createDomTreeHost(
       tweenController.dispose();
       animationController.dispose();
       audioController.dispose();
+      videoController.dispose();
       dialogManager.dispose();
       for (const node of nodes.values()) {
         cleanupHostNode(node);

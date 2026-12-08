@@ -6,23 +6,23 @@ export interface ResolvedFontStyle {
   fontWeight?: string;
 }
 
-const SYSTEM_FONT_FAMILY =
+export const DEFAULT_SYSTEM_FONT_FAMILY =
   "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 
-const SYSTEM_FONTS: Record<string, ResolvedFontStyle> = {
-  "font:SmallestSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 18, fontWeight: "400" },
-  "font:SmallestBoldSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 18, fontWeight: "700" },
-  "font:SmallSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 22, fontWeight: "400" },
-  "font:SmallBoldSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 22, fontWeight: "700" },
-  "font:MediumSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 28, fontWeight: "400" },
-  "font:MediumBoldSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 28, fontWeight: "700" },
-  "font:LargeSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 36, fontWeight: "400" },
-  "font:LargeBoldSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 36, fontWeight: "700" },
-  "font:ExtraLargeSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 48, fontWeight: "400" },
-  "font:ExtraLargeBoldSystemFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 48, fontWeight: "700" },
-  "font:CaptionFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 24, fontWeight: "400" },
-  "font:ClosedCaptionFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 24, fontWeight: "400" },
-  "font:ThemeFont": { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 28, fontWeight: "400" },
+const SYSTEM_FONT_PRESETS: Record<string, { fontSize: number; fontWeight: string }> = {
+  "font:SmallestSystemFont": { fontSize: 18, fontWeight: "400" },
+  "font:SmallestBoldSystemFont": { fontSize: 18, fontWeight: "700" },
+  "font:SmallSystemFont": { fontSize: 22, fontWeight: "400" },
+  "font:SmallBoldSystemFont": { fontSize: 22, fontWeight: "700" },
+  "font:MediumSystemFont": { fontSize: 28, fontWeight: "400" },
+  "font:MediumBoldSystemFont": { fontSize: 28, fontWeight: "700" },
+  "font:LargeSystemFont": { fontSize: 36, fontWeight: "400" },
+  "font:LargeBoldSystemFont": { fontSize: 36, fontWeight: "700" },
+  "font:ExtraLargeSystemFont": { fontSize: 48, fontWeight: "400" },
+  "font:ExtraLargeBoldSystemFont": { fontSize: 48, fontWeight: "700" },
+  "font:CaptionFont": { fontSize: 24, fontWeight: "400" },
+  "font:ClosedCaptionFont": { fontSize: 24, fontWeight: "400" },
+  "font:ThemeFont": { fontSize: 28, fontWeight: "400" },
 };
 
 const VARIABLE_SYSTEM_FONTS: Record<string, string> = {
@@ -104,34 +104,36 @@ export function resolveSimpleLabelFont(
   fontSize: unknown,
   doc: Document,
   pkgBaseUrl = "",
-  onFontLoaded?: () => void
+  onFontLoaded?: () => void,
+  defaultFontFamily = DEFAULT_SYSTEM_FONT_FAMILY
 ): ResolvedFontStyle {
   const uri = typeof fontUri === "string" ? fontUri : "";
   const explicitSize =
     typeof fontSize === "number" && fontSize > 0 ? Math.max(1, Math.trunc(fontSize)) : 28;
+  const fallbackFamily = defaultFontFamily || DEFAULT_SYSTEM_FONT_FAMILY;
 
   if (!uri) {
-    return { fontFamily: SYSTEM_FONT_FAMILY, fontSize: explicitSize, fontWeight: "400" };
+    return { fontFamily: fallbackFamily, fontSize: explicitSize, fontWeight: "400" };
   }
-  const fixedPreset = SYSTEM_FONTS[uri];
+  const fixedPreset = SYSTEM_FONT_PRESETS[uri];
   if (fixedPreset) {
-    // Fixed-size system fonts ignore fontSize in RSG SimpleLabel.
-    return fixedPreset;
+    // Fixed-size system fonts ignore fontSize in RSG SimpleLabel/MultiStyleLabel.
+    return { fontFamily: fallbackFamily, ...fixedPreset };
   }
   const variableWeight = VARIABLE_SYSTEM_FONTS[uri];
   if (variableWeight) {
-    return { fontFamily: SYSTEM_FONT_FAMILY, fontSize: explicitSize, fontWeight: variableWeight };
+    return { fontFamily: fallbackFamily, fontSize: explicitSize, fontWeight: variableWeight };
   }
   if (uri.startsWith("font:")) {
     return {
-      fontFamily: SYSTEM_FONT_FAMILY,
+      fontFamily: fallbackFamily,
       fontSize: explicitSize,
       fontWeight: uri.toLowerCase().includes("bold") ? "700" : "400",
     };
   }
   const family = registerFontFace(uri, doc, pkgBaseUrl, onFontLoaded);
   return {
-    fontFamily: `"${family}", ${SYSTEM_FONT_FAMILY}`,
+    fontFamily: `"${family}", ${fallbackFamily}`,
     fontSize: explicitSize,
     fontWeight: "normal",
   };
@@ -141,30 +143,33 @@ export function resolveFontProp(
   fontProp: unknown,
   doc: Document,
   pkgBaseUrl = "",
-  onFontLoaded?: () => void
+  onFontLoaded?: () => void,
+  defaultFontFamily = DEFAULT_SYSTEM_FONT_FAMILY
 ): ResolvedFontStyle | null {
+  const fallbackFamily = defaultFontFamily || DEFAULT_SYSTEM_FONT_FAMILY;
+
   if (!fontProp) {
     return null;
   }
 
   if (typeof fontProp === "string") {
-    const preset = SYSTEM_FONTS[fontProp];
+    const preset = SYSTEM_FONT_PRESETS[fontProp];
     if (preset) {
-      return preset;
+      return { fontFamily: fallbackFamily, ...preset };
     }
     const variableWeight = VARIABLE_SYSTEM_FONTS[fontProp];
     if (variableWeight) {
-      return { fontFamily: SYSTEM_FONT_FAMILY, fontSize: 28, fontWeight: variableWeight };
+      return { fontFamily: fallbackFamily, fontSize: 28, fontWeight: variableWeight };
     }
     if (fontProp.startsWith("font:")) {
       return {
-        fontFamily: SYSTEM_FONT_FAMILY,
+        fontFamily: fallbackFamily,
         fontSize: 28,
         fontWeight: fontProp.toLowerCase().includes("bold") ? "700" : "400",
       };
     }
     const family = registerFontFace(fontProp, doc, pkgBaseUrl, onFontLoaded);
-    return { fontFamily: `"${family}", ${SYSTEM_FONT_FAMILY}`, fontSize: 28 };
+    return { fontFamily: `"${family}", ${fallbackFamily}`, fontSize: 28 };
   }
 
   if (typeof fontProp === "object" && "props" in fontProp) {
@@ -175,13 +180,13 @@ export function resolveFontProp(
     const size = Math.max(1, Math.trunc(rawSize));
 
     if (!uri) {
-      return { fontFamily: SYSTEM_FONT_FAMILY, fontSize: size, fontWeight: "400" };
+      return { fontFamily: fallbackFamily, fontSize: size, fontWeight: "400" };
     }
     if (uri.startsWith("font:")) {
-      const preset = SYSTEM_FONTS[uri];
+      const preset = SYSTEM_FONT_PRESETS[uri];
       const variableWeight = VARIABLE_SYSTEM_FONTS[uri];
       return {
-        fontFamily: SYSTEM_FONT_FAMILY,
+        fontFamily: fallbackFamily,
         fontSize: size,
         fontWeight:
           preset?.fontWeight ??
@@ -192,7 +197,7 @@ export function resolveFontProp(
 
     const family = registerFontFace(uri, doc, pkgBaseUrl, onFontLoaded);
     return {
-      fontFamily: `"${family}", ${SYSTEM_FONT_FAMILY}`,
+      fontFamily: `"${family}", ${fallbackFamily}`,
       fontSize: size,
       fontWeight: "normal",
     };

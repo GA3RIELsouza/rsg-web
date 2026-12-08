@@ -15,9 +15,9 @@ export default defineConfig({
   },
   expect: {
     toHaveScreenshot: {
-      // Tolerate minor cross-OS system font anti-aliasing differences while catching layout/visual regressions.
-      threshold: 0.25,
-      maxDiffPixelRatio: 0.04,
+      // Bundled SIL OFL Inter font keeps text metrics OS-independent across Windows/macOS/Linux CI.
+      threshold: 0.2,
+      maxDiffPixelRatio: 0.01,
       animations: "disabled",
     },
   },

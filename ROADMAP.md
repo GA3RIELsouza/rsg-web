@@ -45,15 +45,15 @@ Goal: Production-grade text measurement, ecosystem package verification, automat
 - [x] Automated Playwright visual regression harness for golden 1920×1080 snapshots (`pnpm test:visual` + clean-room showcase & dialog scenes)
 - [x] CI pipeline (`.github/workflows/ci.yml`), tag release workflow (`.github/workflows/release.yml`), `CHANGELOG.md`, and npm publish metadata for `@rsg-web/core` and `@rsg-web/vite-plugin`
 
-## Phase 4 — Remaining Primitives & Visual Ecosystem Coverage
+## Phase 4 — Remaining Primitives & Visual Ecosystem Coverage (Complete)
 
 Goal: Complete the remaining UI primitives used across production RSG 2.0 apps and make cross-OS Playwright visual coverage rock-solid.
 
-- [ ] `<MultiStyleLabel>` (`drawingStyles` markup tag parsing, per-span font/color styling, wrapping & alignment)
-- [ ] `<BusySpinner>` / `<BlendedBusySpinner>` (rotating poster/indicator animation & visibility/control lifecycle) and `<ScrollableText>` (vertical scroll offset, clipping, and D-pad up/down scrolling)
-- [ ] Non-DRM `<Video>` preview surface (HTML5 `<video>` + clean-room placeholder mode emitting `state`, `position`, `duration`, `control` lifecycle)
-- [ ] Interactive `?scene=grid` (`@roku-sdk/flex-grid`, including clipping, smooth scroll & zoom-focus) and `?scene=slideshow` (`@roku-sdk/slideshow`, with chevrons & dot indicators) routes in `examples/hello-rsg` + Playwright visual regression coverage
-- [ ] Clean-room bundled SIL OFL font in `examples/hello-rsg` visual harness for OS-independent Windows/macOS/Linux CI golden snapshots (tightening `maxDiffPixelRatio`)
+- [x] `<MultiStyleLabel>` (`drawingStyles` markup tag parsing, per-span font/color styling, wrapping & alignment)
+- [x] `<BusySpinner>` / `<BlendedBusySpinner>` (rotating poster/indicator animation & visibility/control lifecycle) and `<ScrollableText>` (vertical scroll offset, clipping, and D-pad up/down scrolling)
+- [x] Non-DRM `<Video>` preview surface (HTML5 `<video>` + clean-room placeholder mode emitting `state`, `position`, `duration`, `control` lifecycle)
+- [x] Interactive `?scene=grid` (`@roku-sdk/flex-grid`, including clipping, smooth scroll & zoom-focus) and `?scene=slideshow` (`@roku-sdk/slideshow`, with chevrons & dot indicators) routes in `examples/hello-rsg` + Playwright visual regression coverage
+- [x] Clean-room bundled SIL OFL font in `examples/hello-rsg` visual harness for OS-independent Windows/macOS/Linux CI golden snapshots (tightening `maxDiffPixelRatio`)
 
 ## Phase 5 — DevEx, HUD Upgrades & ECP-Compatible Local Control Bridge
 

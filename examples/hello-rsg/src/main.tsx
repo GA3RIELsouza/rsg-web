@@ -1,11 +1,15 @@
 import "@rsg-web/core/shims";
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/700.css";
 
 import type { RemoteKeyEvent } from "@roku-sdk/interfaces";
 import { createSignal } from "@roku-sdk/solid";
 import { createKeyboardFocusBridge, mountRsgApp } from "@rsg-web/core";
 
 import { App } from "./App";
+import { GridScene } from "./GridScene";
 import { ShowcaseScene } from "./ShowcaseScene";
+import { SlideshowScene } from "./SlideshowScene";
 
 const container = document.getElementById("app");
 if (!container) {
@@ -50,6 +54,24 @@ mountRsgApp(
         />
       );
     }
+    if (sceneParam === "grid") {
+      return (
+        <GridScene
+          keyEvent={keyEvent()}
+          focusActive={focusActive()}
+          setHandledKeys={setHandledKeys}
+        />
+      );
+    }
+    if (sceneParam === "slideshow") {
+      return (
+        <SlideshowScene
+          keyEvent={keyEvent()}
+          focusActive={focusActive()}
+          setHandledKeys={setHandledKeys}
+        />
+      );
+    }
     return (
       <App
         keyEvent={keyEvent()}
@@ -62,6 +84,7 @@ mountRsgApp(
     container,
     stage: {
       backgroundColor: "#0f1117",
+      fontFamily: "'Inter', sans-serif",
     },
     onModalOpenChange: (isOpen) => {
       setFocusActive(!isOpen);

@@ -9,7 +9,7 @@ import {
   type UiResolution,
 } from "@roku-sdk/text-layout";
 
-import type { ResolvedFontStyle } from "./fonts";
+import { DEFAULT_SYSTEM_FONT_FAMILY, type ResolvedFontStyle } from "./fonts";
 import type { HostNode, HostPropValue } from "./nodes";
 import type { PosterFieldDispatcher } from "./poster";
 
@@ -38,8 +38,37 @@ interface LabelEventState {
 const canvasContexts = new WeakMap<Document, CanvasRenderingContext2D | null>();
 const labelEventStates = new WeakMap<object, LabelEventState>();
 
+const PUA_GLYPH_FALLBACKS: Record<string, string> = {
+  "\uE000": "*",
+  "\uE001": "OK",
+  "\uE002": "*",
+  "\uE004": "▶",
+  "\uE005": "▶",
+  "\uE006": "•",
+  "\uE010": "↺",
+  "\uE013": "»",
+  "\uE014": "«",
+  "\uE017": "CC",
+  "\uE021": "←",
+  "\uE024": "↓",
+  "\uE025": "‹",
+  "\uE026": "›",
+  "\uE028": "↑",
+};
+
+const PUA_GLYPH_RE = /[\uE000-\uE031]/g;
+
+/** Replaces private-use button glyph codepoints with clean-room Unicode equivalents when rendered in web fonts. */
+export function normalizePuaGlyphs(text: string): string {
+  if (!PUA_GLYPH_RE.test(text)) {
+    return text;
+  }
+  PUA_GLYPH_RE.lastIndex = 0;
+  return text.replace(PUA_GLYPH_RE, (ch) => PUA_GLYPH_FALLBACKS[ch] ?? ch);
+}
+
 const DEFAULT_FONT_STYLE: ResolvedFontStyle = {
-  fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+  fontFamily: DEFAULT_SYSTEM_FONT_FAMILY,
   fontSize: 28,
   fontWeight: "400",
 };
@@ -121,12 +150,13 @@ function getCanvasContext(doc: Document): CanvasRenderingContext2D | null {
 
 export function createTextMeasurer(
   font: ResolvedFontStyle | null,
-  doc?: Document
+  doc?: Document,
+  defaultFontFamily = DEFAULT_SYSTEM_FONT_FAMILY
 ): TextMeasurer {
-  const resolved = font ?? DEFAULT_FONT_STYLE;
+  const resolved = font ?? { ...DEFAULT_FONT_STYLE, fontFamily: defaultFontFamily };
   const fontSize = Math.max(1, Math.trunc(resolved.fontSize || 28));
   const fontWeight = resolved.fontWeight ?? "400";
-  const fontFamily = resolved.fontFamily || DEFAULT_FONT_STYLE.fontFamily;
+  const fontFamily = resolved.fontFamily || defaultFontFamily;
   const fallbackLineHeight = Math.ceil(fontSize * 1.2);
 
   const ctx = doc ? getCanvasContext(doc) : null;
@@ -180,12 +210,15 @@ export function computeLabelLayout(
   options: {
     measurer?: TextMeasurer;
     resolution?: UiResolution;
+    defaultFontFamily?: string;
   } = {}
 ): LabelLayoutResult {
   const resolution = options.resolution ?? "fhd";
-  const measurer = options.measurer ?? createTextMeasurer(font, doc);
+  const measurer =
+    options.measurer ?? createTextMeasurer(font, doc, options.defaultFontFamily);
 
-  const text = typeof props.text === "string" ? props.text : "";
+  const rawText = typeof props.text === "string" ? props.text : "";
+  const text = normalizePuaGlyphs(rawText);
   const explicitWidth = typeof props.width === "number" && props.width > 0 ? props.width : 0;
   const explicitHeight = typeof props.height === "number" && props.height > 0 ? props.height : 0;
   const wrap = props.wrap === true;
@@ -275,7 +308,8 @@ export function syncLabelLayoutDom(
   el: HTMLElement,
   span: HTMLSpanElement,
   font: ResolvedFontStyle | null,
-  dispatchFieldChange: PosterFieldDispatcher
+  dispatchFieldChange: PosterFieldDispatcher,
+  defaultFontFamily?: string
 ): LabelLayoutResult {
   const { props } = node;
   const explicitWidth = typeof props.width === "number" && props.width > 0 ? props.width : 0;
@@ -287,7 +321,7 @@ export function syncLabelLayoutDom(
 
   el.style.fontVariantNumeric = props.monospacedDigits === true ? "tabular-nums" : "";
 
-  const layout = computeLabelLayout(props, font, el.ownerDocument);
+  const layout = computeLabelLayout(props, font, el.ownerDocument, { defaultFontFamily });
   node.measuredTextBounds = { width: layout.width, height: layout.height };
 
   el.style.lineHeight = `${layout.lineHeight}px`;

@@ -15,6 +15,7 @@ export {
   syncBoundingTracker,
   type BoundingTrackerContext,
 } from "./boundingTracker";
+export { syncBusySpinnerNode } from "./busySpinner";
 export {
   mountRsgApp,
   type MountedRsgApp,
@@ -30,6 +31,7 @@ export {
 } from "./dialog";
 export { applyEffectStyles, type EffectProps } from "./effect";
 export {
+  DEFAULT_SYSTEM_FONT_FAMILY,
   registerFontFace,
   resolveFontProp,
   resolveSimpleLabelFont,
@@ -58,6 +60,17 @@ export {
 } from "./layoutGroup";
 export { cleanupMaskGroup, isOpenGlGraphicsPlatform, syncMaskGroup } from "./maskGroup";
 export {
+  cleanupMultiStyleLabelState,
+  computeMultiStyleLayout,
+  parseMultiStyleMarkup,
+  syncMultiStyleLabelDom,
+  type MultiStyleDrawingStyle,
+  type MultiStyleLayoutResult,
+  type MultiStyleLine,
+  type ParsedStyleSegment,
+  type StyledTextRun,
+} from "./multiStyleLabel";
+export {
   cleanupHostNode,
   createHostNode,
   isMetadataTag,
@@ -75,6 +88,13 @@ export {
   updateRuntimeDeviceInfo,
   type RuntimeShimOptions,
 } from "./runtime/shims";
+export {
+  cleanupScrollableTextNode,
+  getScrollableTextState,
+  scrollScrollableTextBy,
+  setScrollableTextOffset,
+  syncScrollableTextNode,
+} from "./scrollableText";
 export { stopScrollingLabel, syncScrollingLabel } from "./scrollingLabel";
 export {
   cleanupLabelState,
@@ -101,3 +121,9 @@ export {
   type TweenController,
   type TweenHostCallbacks,
 } from "./tweens";
+export {
+  createVideoController,
+  type VideoController,
+  type VideoFieldDispatcher,
+  type VideoPlaybackState,
+} from "./video";

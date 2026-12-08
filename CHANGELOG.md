@@ -4,6 +4,20 @@ All notable changes to `rsg-web` (`@rsg-web/core` and `@rsg-web/vite-plugin`) ar
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **@rsg-web/core**
+  - `<MultiStyleLabel>` (`multiStyleLabel.ts`): safe inline markup tag parsing against `drawingStyles` (`fontSize`, `fontUri`, `color`, plus `default` fallback) without `innerHTML`, per-span font/color resolution, wrapping, `numLines`/`maxLines`, `horizAlign`/`vertAlign`, `ellipsizeOnBoundary`/`ellipsisText`, `onIsTextEllipsized`, and auto-sized `measuredTextBounds` for `LayoutGroup` & `BoundingTracker`.
+  - `<BusySpinner>` & `<BlendedBusySpinner>` (`busySpinner.ts`): clean-room rotating CSS ring fallback, custom `uri` / `poster` node-ref support, `blendColor` CSS mask tinting, and `spinInterval`/`clockwise`/`control`/`visible` animation lifecycle.
+  - `<ScrollableText>` (`scrollableText.ts`): clipped vertical text viewport with automatic scrollbar track/thumb, programmatic `scrollOffset` and helper APIs, mouse wheel scrolling, and focused D-pad `ArrowUp`/`ArrowDown` scrolling (paused while modal dialogs are open).
+  - Non-DRM `<Video>` preview surface (`video.ts`): visual stage node backed by `HTMLVideoElement` with a clean-room styled preview placeholder overlay, `<contentNode>` prop/child resolution (`url`, `streamFormat`, `title`, `length`), `control` (`play`/`pause`/`resume`/`stop`/`prebuffer`/`replay`/`none`), `seek`, `mute`, `loop`, `enableUI`, and `state`/`position`/`duration` field-change dispatch.
+  - Configurable `StageOptions.fontFamily` + `document.fonts` `loadingdone` auto-resync and clean-room Unicode fallbacks for private-use button glyph constants (`@roku-sdk/components/glyphs`).
+- **Examples & Visual Regression**
+  - Bundled SIL OFL `@fontsource/inter` in `examples/hello-rsg` for deterministic cross-OS text metrics and tightened Playwright `maxDiffPixelRatio` to `0.01`.
+  - Added interactive `?scene=grid` (`@roku-sdk/flex-grid` with clipping, smooth scroll, and zoom-focus `gridEngineScaleTween`) and `?scene=slideshow` (`@roku-sdk/slideshow` with `DefaultChevrons` and `DefaultDotIndicator`) routes, expanded `?scene=showcase` with Phase 4 primitive panels, and extended Playwright 1920×1080 visual regression tests (5 specs, 9 golden snapshots).
+
 ## [0.1.0] - 2026-12-08
 
 Initial public preview release covering Phases 0–3 targeting `@roku-sdk/*` `2.20.0`.

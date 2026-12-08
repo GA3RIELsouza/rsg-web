@@ -54,6 +54,7 @@ export function mountRsgApp(
     stageWidth: stage.width,
     stageHeight: stage.height,
     pkgBaseUrl: options.pkgBaseUrl,
+    defaultFontFamily: stage.fontFamily,
     onModalOpenChange: options.onModalOpenChange,
   });
 
@@ -72,6 +73,21 @@ export function mountRsgApp(
       host.commitTransaction();
     }
   });
+
+  const docFonts = options.container.ownerDocument?.fonts;
+  const onFontsLoaded = () => {
+    if (active) {
+      host.resyncAll();
+    }
+  };
+  if (docFonts) {
+    if (docFonts.ready) {
+      void docFonts.ready.then(onFontsLoaded);
+    }
+    if (typeof docFonts.addEventListener === "function") {
+      docFonts.addEventListener("loadingdone", onFontsLoaded);
+    }
+  }
 
   const solidRenderer = makeSolidRenderer(host.treeManipulationApi, incomingSDApi, outgoingSDApi);
   host.setFieldChangeHandler(solidRenderer.tmFieldChangeHandlerApi);
@@ -97,6 +113,9 @@ export function mountRsgApp(
         return;
       }
       active = false;
+      if (docFonts && typeof docFonts.removeEventListener === "function") {
+        docFonts.removeEventListener("loadingdone", onFontsLoaded);
+      }
       hud?.destroy();
       disposeSolid();
       host.dispose();

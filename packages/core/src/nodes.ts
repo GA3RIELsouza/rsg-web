@@ -1,11 +1,15 @@
+import { syncBusySpinnerNode } from "./busySpinner";
 import { parseRsgColor } from "./color";
 import { applyEffectStyles } from "./effect";
 import {
+  DEFAULT_SYSTEM_FONT_FAMILY,
   resolveFontProp,
   resolveSimpleLabelFont,
   type ResolvedFontStyle,
 } from "./fonts";
+import { cleanupMultiStyleLabelState, syncMultiStyleLabelDom } from "./multiStyleLabel";
 import { syncPosterNode, type PosterFieldDispatcher } from "./poster";
+import { cleanupScrollableTextNode, syncScrollableTextNode } from "./scrollableText";
 import { stopScrollingLabel, syncScrollingLabel } from "./scrollingLabel";
 import { cleanupLabelState, createTextMeasurer, syncLabelLayoutDom } from "./textLayout";
 
@@ -27,6 +31,9 @@ export const METADATA_NODE_TAGS = new Set<string>([
   "rsgPalette",
   "audio",
   "soundEffect",
+  "bifDisplay",
+  "trickPlayBar",
+  "progressBar",
   "modal",
   "modal-dialog",
   "standardDialog",
@@ -71,6 +78,9 @@ export interface HostNode {
 
 export interface SyncNodeContext {
   pkgBaseUrl: string;
+  defaultFontFamily?: string;
+  stageWidth?: number;
+  stageHeight?: number;
   dispatchFieldChange: PosterFieldDispatcher;
   onIntrinsicSizeChange?: (nodeRef: object) => void;
   onFontLoaded?: () => void;
@@ -99,7 +109,13 @@ export function createHostNode(ref: object, tag: string, doc: Document): HostNod
       boxSizing: "border-box",
     });
 
-    if (tag === "label" || tag === "simpleLabel" || tag === "scrollingLabel") {
+    if (
+      tag === "label" ||
+      tag === "simpleLabel" ||
+      tag === "multiStyleLabel" ||
+      tag === "scrollingLabel" ||
+      tag === "scrollableText"
+    ) {
       Object.assign(element.style, {
         lineHeight: "1.2",
         fontSize: "28px",
@@ -126,6 +142,12 @@ export function cleanupHostNode(node: HostNode): void {
   }
   if (node.tag === "label" || node.tag === "simpleLabel") {
     cleanupLabelState(node);
+  }
+  if (node.tag === "multiStyleLabel") {
+    cleanupMultiStyleLabelState(node);
+  }
+  if (node.tag === "scrollableText") {
+    cleanupScrollableTextNode(node);
   }
 }
 
@@ -189,9 +211,16 @@ function syncTextTypography(
   el: HTMLElement,
   props: Record<string, HostPropValue>,
   pkgBaseUrl: string,
-  onFontLoaded?: () => void
+  onFontLoaded?: () => void,
+  defaultFontFamily?: string
 ): ResolvedFontStyle | null {
-  const font = resolveFontProp(props.font, el.ownerDocument, pkgBaseUrl, onFontLoaded);
+  const font = resolveFontProp(
+    props.font,
+    el.ownerDocument,
+    pkgBaseUrl,
+    onFontLoaded,
+    defaultFontFamily ?? DEFAULT_SYSTEM_FONT_FAMILY
+  );
   applyResolvedFontStyle(el, font, props.color);
   return font;
 }
@@ -280,7 +309,7 @@ export function syncNodeStyles(
 
   const width = typeof props.width === "number" ? props.width : undefined;
   const height = typeof props.height === "number" ? props.height : undefined;
-  const isLabel = tag === "label" || tag === "simpleLabel";
+  const isLabel = tag === "label" || tag === "simpleLabel" || tag === "multiStyleLabel";
   const isScrollingLabel = tag === "scrollingLabel";
 
   if (!isScrollingLabel && tag !== "poster") {
@@ -332,17 +361,47 @@ export function syncNodeStyles(
     );
     applyEffectStyles(el, effectProp, el.ownerDocument);
   } else if (tag === "label") {
-    const font = syncTextTypography(el, props, context.pkgBaseUrl, context.onFontLoaded);
+    const font = syncTextTypography(
+      el,
+      props,
+      context.pkgBaseUrl,
+      context.onFontLoaded,
+      context.defaultFontFamily
+    );
     syncLabelAlignment(el, props);
     const span = getOrCreateLabelSpan(el);
-    syncLabelLayoutDom(node, el, span, font, context.dispatchFieldChange);
+    syncLabelLayoutDom(
+      node,
+      el,
+      span,
+      font,
+      context.dispatchFieldChange,
+      context.defaultFontFamily
+    );
+  } else if (tag === "multiStyleLabel") {
+    syncTextTypography(
+      el,
+      props,
+      context.pkgBaseUrl,
+      context.onFontLoaded,
+      context.defaultFontFamily
+    );
+    syncLabelAlignment(el, props);
+    const span = getOrCreateLabelSpan(el);
+    syncMultiStyleLabelDom(node, el, span, {
+      pkgBaseUrl: context.pkgBaseUrl,
+      defaultFontFamily: context.defaultFontFamily,
+      onFontLoaded: context.onFontLoaded,
+      dispatchFieldChange: context.dispatchFieldChange,
+    });
   } else if (tag === "simpleLabel") {
     const font = resolveSimpleLabelFont(
       props.fontUri ?? props.font,
       props.fontSize,
       el.ownerDocument,
       context.pkgBaseUrl,
-      context.onFontLoaded
+      context.onFontLoaded,
+      context.defaultFontFamily
     );
     applyResolvedFontStyle(el, font, props.color);
     syncLabelAlignment(el, props);
@@ -350,7 +409,7 @@ export function syncNodeStyles(
     const rawText = typeof props.text === "string" ? props.text : "";
     const firstLineBreak = rawText.search(/[\r\n]/);
     const singleLine = firstLineBreak >= 0 ? rawText.slice(0, firstLineBreak) : rawText;
-    const measurer = createTextMeasurer(font, el.ownerDocument);
+    const measurer = createTextMeasurer(font, el.ownerDocument, context.defaultFontFamily);
     node.measuredTextBounds = {
       width: measurer.measureWidth(singleLine),
       height: measurer.lineHeight,
@@ -362,11 +421,31 @@ export function syncNodeStyles(
     span.style.maxWidth = "none";
     span.textContent = singleLine;
   } else if (isScrollingLabel) {
-    syncTextTypography(el, props, context.pkgBaseUrl, context.onFontLoaded);
+    syncTextTypography(
+      el,
+      props,
+      context.pkgBaseUrl,
+      context.onFontLoaded,
+      context.defaultFontFamily
+    );
     syncLabelAlignment(el, props);
     const span = getOrCreateLabelSpan(el);
     span.textContent = typeof props.text === "string" ? props.text : "";
     syncScrollingLabel(el, span, props);
+  } else if (tag === "busySpinner" || tag === "blendedBusySpinner") {
+    syncBusySpinnerNode(node, context.pkgBaseUrl);
+    if (effectProp) {
+      applyEffectStyles(el, effectProp, el.ownerDocument);
+    }
+  } else if (tag === "scrollableText") {
+    syncScrollableTextNode(node, {
+      pkgBaseUrl: context.pkgBaseUrl,
+      defaultFontFamily: context.defaultFontFamily,
+      onFontLoaded: context.onFontLoaded,
+    });
+    if (effectProp) {
+      applyEffectStyles(el, effectProp, el.ownerDocument);
+    }
   } else if (effectProp) {
     applyEffectStyles(el, effectProp, el.ownerDocument);
   }

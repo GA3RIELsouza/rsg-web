@@ -24,9 +24,13 @@ async function gotoScene(page: Page, path: string) {
   await expect(stage).toBeVisible({ timeout: 10_000 });
   expect(errors, "Unexpected browser errors").toEqual([]);
 
-  // Wait for fonts and all poster images on the stage to finish loading cleanly.
+  // Wait for bundled SIL OFL Inter font and all poster images on the stage to finish loading cleanly.
   await page.evaluate(async () => {
     if (document.fonts) {
+      await Promise.all([
+        document.fonts.load("400 24px Inter"),
+        document.fonts.load("700 24px Inter"),
+      ]);
       await document.fonts.ready;
     }
     const imgs = Array.from(document.querySelectorAll<HTMLImageElement>("[data-rsg-poster-img]"));
@@ -40,6 +44,7 @@ async function gotoScene(page: Page, path: string) {
             })
       )
     );
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   });
 
   // Ensure the collapsible Dev HUD panel is collapsed on load, then hide the fixed toggle pill
@@ -65,7 +70,7 @@ test.describe("1920x1080 Stage Visual Regression", () => {
     await expect(stage).toHaveScreenshot("hello-rsg-focused.png");
   });
 
-  test("primitives showcase renders LayoutGroup, Effect, Label wrapping/ellipsis, Poster, MaskGroup, and focus", async ({
+  test("primitives showcase renders Effect, Label, MultiStyleLabel, Poster, MaskGroup, BusySpinner, ScrollableText, and Video", async ({
     page,
   }) => {
     const stage = await gotoScene(page, "/?scene=showcase");
@@ -78,6 +83,13 @@ test.describe("1920x1080 Stage Visual Regression", () => {
     // Verify leading ellipsis & delimiter truncation rendered deterministically.
     await expect(page.locator('[data-rsg-id="text-leading-ellipsis"]')).toContainText("...");
     await expect(page.locator('[data-rsg-id="text-delimiter-truncate"]')).not.toContainText("History");
+
+    // Verify Phase 4 primitives mounted cleanly.
+    await expect(page.locator('[data-rsg-id="text-multistyle"] [data-rsg-style-name="badge"]')).toHaveText("4K HDR");
+    await expect(page.locator('[data-rsg-id="showcase-spinner"]')).toHaveAttribute("data-rsg-spinner-state", "running");
+    await expect(page.locator('[data-rsg-id="showcase-blended-spinner"]')).toHaveAttribute("data-rsg-spinner-direction", "ccw");
+    await expect(page.locator('[data-rsg-id="showcase-scrollable-text"]')).toHaveAttribute("data-rsg-has-scrollbar", "true");
+    await expect(page.locator('[data-rsg-id="showcase-video"] [data-rsg-video-timecode]')).toHaveText("00:45 / 03:00");
 
     await expect(stage).toHaveScreenshot("showcase-primitives.png");
 
@@ -99,5 +111,52 @@ test.describe("1920x1080 Stage Visual Regression", () => {
 
     await page.keyboard.press("Enter");
     await expect(dialog).toBeHidden();
+  });
+
+  test("flex-grid showcase renders clipped zoom-focus grid and scrolls smoothly on D-pad navigation", async ({
+    page,
+  }) => {
+    const stage = await gotoScene(page, "/?scene=grid");
+
+    await expect(page.locator('[data-rsg-id="grid-status"]')).toContainText(
+      "Focused: row 0, col 0 (Orbital Horizon)"
+    );
+    // Allow initial zoom-focus scale tween (120ms) to settle cleanly.
+    await page.waitForTimeout(250);
+    await expect(stage).toHaveScreenshot("showcase-grid-initial.png");
+
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+
+    await expect(page.locator('[data-rsg-id="grid-status"]')).toContainText(
+      "Focused: row 1, col 2 (Radio Interferometry)  |  Selected: Radio Interferometry"
+    );
+    // Wait for smooth scroll & zoom-focus tweens (120ms) to finish before capturing golden frame.
+    await page.waitForTimeout(300);
+    await expect(stage).toHaveScreenshot("showcase-grid-navigated.png");
+  });
+
+  test("slideshow showcase renders chevrons, dots, and tweened strip navigation", async ({
+    page,
+  }) => {
+    const stage = await gotoScene(page, "/?scene=slideshow");
+
+    await expect(page.locator('[data-rsg-id="slideshow-status"]')).toContainText(
+      "Active slide: 1 / 4 (Aurora Borealis Expedition)"
+    );
+    await expect(stage).toHaveScreenshot("showcase-slideshow-initial.png");
+
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+
+    await expect(page.locator('[data-rsg-id="slideshow-status"]')).toContainText(
+      "Active slide: 2 / 4 (Pacific Current Observatory)  |  Selected: Pacific Current Observatory"
+    );
+    const strip = page.locator('[data-rsg-id^="slideshowStrip_"]');
+    await expect(strip).toHaveAttribute("style", /translate\(-1408px, 0px\)/, { timeout: 2_000 });
+    await expect(stage).toHaveScreenshot("showcase-slideshow-navigated.png");
   });
 });

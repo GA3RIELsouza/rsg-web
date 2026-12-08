@@ -82,17 +82,34 @@ export function measureNodeLocalBounds(node: HostNode): BoundingRect {
     tag === "poster" ||
     tag === "label" ||
     tag === "simpleLabel" ||
-    tag === "scrollingLabel"
+    tag === "multiStyleLabel" ||
+    tag === "scrollingLabel" ||
+    tag === "scrollableText" ||
+    tag === "busySpinner" ||
+    tag === "blendedBusySpinner" ||
+    tag === "video"
   ) {
     let w = explicitW > 0 ? explicitW : element.offsetWidth;
     let h = explicitH > 0 ? explicitH : element.offsetHeight;
 
-    if ((tag === "label" || tag === "simpleLabel") && node.measuredTextBounds) {
+    if (
+      (tag === "label" || tag === "simpleLabel" || tag === "multiStyleLabel") &&
+      node.measuredTextBounds
+    ) {
       if (w === 0) {
         w = node.measuredTextBounds.width;
       }
       if (h === 0) {
         h = node.measuredTextBounds.height;
+      }
+    }
+
+    if (tag === "busySpinner" || tag === "blendedBusySpinner") {
+      if (w === 0) {
+        w = 120;
+      }
+      if (h === 0) {
+        h = 120;
       }
     }
 

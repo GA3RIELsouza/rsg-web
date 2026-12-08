@@ -1,3 +1,5 @@
+import { DEFAULT_SYSTEM_FONT_FAMILY } from "./fonts";
+
 export const DEFAULT_STAGE_WIDTH = 1920;
 export const DEFAULT_STAGE_HEIGHT = 1080;
 
@@ -5,6 +7,7 @@ export interface StageOptions {
   width?: number;
   height?: number;
   backgroundColor?: string;
+  fontFamily?: string;
 }
 
 export interface StageHandle {
@@ -13,6 +16,7 @@ export interface StageHandle {
   root: HTMLDivElement;
   width: number;
   height: number;
+  fontFamily: string;
   updateScale: () => number;
   destroy: () => void;
 }
@@ -35,6 +39,7 @@ export function createStage(container: HTMLElement, options: StageOptions = {}):
   const width = options.width ?? DEFAULT_STAGE_WIDTH;
   const height = options.height ?? DEFAULT_STAGE_HEIGHT;
   const backgroundColor = options.backgroundColor ?? "#000000";
+  const fontFamily = options.fontFamily ?? DEFAULT_SYSTEM_FONT_FAMILY;
   const doc = container.ownerDocument;
   ensureStageStylesheet(doc);
 
@@ -70,7 +75,7 @@ export function createStage(container: HTMLElement, options: StageOptions = {}):
     transformOrigin: "top left",
     backgroundColor,
     color: "#ffffff",
-    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+    fontFamily,
     userSelect: "none",
   });
 
@@ -113,6 +118,7 @@ export function createStage(container: HTMLElement, options: StageOptions = {}):
     root,
     width,
     height,
+    fontFamily,
     updateScale,
     destroy: () => {
       resizeObserver?.disconnect();
