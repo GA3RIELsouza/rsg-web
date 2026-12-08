@@ -3,11 +3,22 @@ import "./runtime/autoInstall";
 import { registerInternStringApi } from "@roku-sdk/common/string-interner";
 import { registerPreCommitHook, registerTransactionApi } from "@roku-sdk/common/transaction";
 import type { AnchorNode, DomNode } from "@roku-sdk/interfaces";
-import { makeSolidRenderer, type JSX } from "@roku-sdk/solid";
+import { ErrorBoundary, makeSolidRenderer, type JSX } from "@roku-sdk/solid";
 import { provideRenderAnchor } from "@roku-sdk/solid/internal";
 import { makeStructuredDataHandler } from "@roku-sdk/ts-core";
+import { createComponent } from "solid-js";
 
-import { attachDevHud, type DevHudHandle, type DevHudOptions } from "./hud";
+import {
+  createErrorOverlay,
+  normalizeOverlayError,
+  type ErrorOverlayHandle,
+} from "./errorOverlay";
+import {
+  attachDevHud,
+  type DevHudHandle,
+  type DevHudOptions,
+  type DevHudStateSnapshot,
+} from "./hud";
 import { createStringInterner } from "./interner";
 import {
   installRuntimeShims,
@@ -20,6 +31,15 @@ import { createDomTreeHost, type DomTreeHost } from "./treeApi";
 
 export type MountHudOptions = Omit<DevHudOptions, "stage" | "host">;
 
+export interface MountErrorOverlayOptions {
+  /** Capture unhandled `error` and `unhandledrejection` window events while mounted (default: true). */
+  captureGlobalErrors?: boolean;
+  /** Optional observer called whenever the overlay displays an error. */
+  onError?: (error: Error) => void;
+  /** Custom handler for the overlay's Reload button (defaults to `window.location.reload()`). */
+  onReload?: () => void;
+}
+
 export interface MountRsgAppOptions {
   container: HTMLElement;
   stage?: StageOptions;
@@ -27,6 +47,11 @@ export interface MountRsgAppOptions {
   pkgBaseUrl?: string;
   onModalOpenChange?: (isOpen: boolean) => void;
   hud?: boolean | MountHudOptions;
+  /**
+   * Wrap the mounted tree in a SolidJS `ErrorBoundary` and render an in-stage error overlay
+   * with stack trace + Retry/Reload buttons on render or runtime errors (default: true).
+   */
+  errorOverlay?: boolean | MountErrorOverlayOptions;
 }
 
 export interface MountedRsgApp {
@@ -34,9 +59,86 @@ export interface MountedRsgApp {
   stage: StageHandle;
   host: DomTreeHost;
   hud?: DevHudHandle;
+  errorOverlay?: ErrorOverlayHandle;
   awaitTransaction: () => Promise<void>;
   isModalOpen: () => boolean;
   dispose: () => void;
+}
+
+export interface HmrHotContext {
+  data: Record<string, unknown>;
+  dispose: (cb: (data: Record<string, unknown>) => void) => void;
+}
+
+export interface MountRsgAppHmrOptions extends MountRsgAppOptions {
+  /** Vite `import.meta.hot` context used to persist Dev HUD state and dispose cleanly on HMR. */
+  hot?: HmrHotContext;
+  /** Key in `hot.data` where the Dev HUD state snapshot is stored (default: "__rsgWebHudState"). */
+  stateKey?: string;
+  /** Optional cleanup hook called right before `mounted.dispose()` during HMR disposal. */
+  onBeforeDispose?: () => void;
+}
+
+export const DEFAULT_HMR_HUD_STATE_KEY = "__rsgWebHudState";
+
+export function captureHudState(mounted: MountedRsgApp | null | undefined): DevHudStateSnapshot | null {
+  return mounted?.hud?.getState() ?? null;
+}
+
+export function applyHudStateToMountOptions(
+  options: MountRsgAppOptions,
+  savedState: Partial<DevHudStateSnapshot> | null | undefined
+): MountRsgAppOptions {
+  if (!savedState) {
+    return options;
+  }
+
+  const nextStage: StageOptions | undefined =
+    savedState.resolution &&
+    savedState.resolution.width > 0 &&
+    savedState.resolution.height > 0
+      ? {
+          ...options.stage,
+          width: savedState.resolution.width,
+          height: savedState.resolution.height,
+        }
+      : options.stage;
+
+  let nextHud = options.hud;
+  if (options.hud) {
+    const hudObj: MountHudOptions = typeof options.hud === "object" ? options.hud : {};
+    nextHud = {
+      ...hudObj,
+      defaultOpen: savedState.isOpen ?? hudObj.defaultOpen,
+      defaultFocusBounds: savedState.focusBoundsEnabled ?? hudObj.defaultFocusBounds,
+      initialState: savedState,
+    };
+  }
+
+  return {
+    ...options,
+    stage: nextStage,
+    hud: nextHud,
+  };
+}
+
+export function mountRsgAppWithHmr(
+  component: () => DomNode | JSX.Element,
+  options: MountRsgAppHmrOptions
+): MountedRsgApp {
+  const { hot, stateKey = DEFAULT_HMR_HUD_STATE_KEY, onBeforeDispose, ...mountOptions } = options;
+  const savedState = (hot?.data?.[stateKey] as DevHudStateSnapshot | null | undefined) ?? null;
+  const mounted = mountRsgApp(component, applyHudStateToMountOptions(mountOptions, savedState));
+
+  if (hot) {
+    hot.dispose((data) => {
+      data[stateKey] = captureHudState(mounted);
+      onBeforeDispose?.();
+      mounted.dispose();
+    });
+  }
+
+  return mounted;
 }
 
 export function mountRsgApp(
@@ -72,6 +174,16 @@ export function mountRsgApp(
     host.setStageSize(w, h);
   });
 
+  const errorOverlayEnabled = options.errorOverlay !== false;
+  const errorOverlayConfig: MountErrorOverlayOptions =
+    typeof options.errorOverlay === "object" ? options.errorOverlay : {};
+  const errorOverlay = errorOverlayEnabled
+    ? createErrorOverlay({
+        stage,
+        onReload: errorOverlayConfig.onReload,
+      })
+    : undefined;
+
   const hud = options.hud
     ? attachDevHud({
         stage,
@@ -87,6 +199,33 @@ export function mountRsgApp(
       host.commitTransaction();
     }
   });
+
+  const win = options.container.ownerDocument?.defaultView;
+  const captureGlobalErrors =
+    Boolean(errorOverlay) && errorOverlayConfig.captureGlobalErrors !== false;
+
+  const onWindowError = (event: ErrorEvent) => {
+    if (!active || !errorOverlay) {
+      return;
+    }
+    const err = normalizeOverlayError(event.error ?? event.message ?? "Unhandled runtime error");
+    errorOverlay.show(err);
+    errorOverlayConfig.onError?.(err);
+  };
+
+  const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+    if (!active || !errorOverlay) {
+      return;
+    }
+    const err = normalizeOverlayError(event.reason ?? "Unhandled promise rejection");
+    errorOverlay.show(err);
+    errorOverlayConfig.onError?.(err);
+  };
+
+  if (captureGlobalErrors && win) {
+    win.addEventListener("error", onWindowError);
+    win.addEventListener("unhandledrejection", onUnhandledRejection);
+  }
 
   const docFonts = options.container.ownerDocument?.fonts;
   const onFontsLoaded = () => {
@@ -106,12 +245,25 @@ export function mountRsgApp(
   const solidRenderer = makeSolidRenderer(host.treeManipulationApi, incomingSDApi, outgoingSDApi);
   host.setFieldChangeHandler(solidRenderer.tmFieldChangeHandlerApi);
 
+  const renderRoot = (): JSX.Element => {
+    if (!errorOverlay) {
+      return (component as () => JSX.Element)();
+    }
+    return createComponent(ErrorBoundary, {
+      fallback: (rawErr: unknown, reset: () => void) => {
+        const err = normalizeOverlayError(rawErr);
+        errorOverlay.show(err, reset);
+        errorOverlayConfig.onError?.(err);
+        return null;
+      },
+      get children() {
+        return (component as () => JSX.Element)();
+      },
+    });
+  };
+
   const disposeSolid = solidRenderer.renderer.render(
-    () =>
-      provideRenderAnchor(
-        host.anchorNode,
-        component as () => JSX.Element
-      ) as unknown as DomNode,
+    () => provideRenderAnchor(host.anchorNode, renderRoot) as unknown as DomNode,
     host.anchorNode
   );
 
@@ -120,6 +272,7 @@ export function mountRsgApp(
     stage,
     host,
     hud,
+    errorOverlay,
     awaitTransaction: transactionApi.awaitTransaction,
     isModalOpen: () => host.isModalOpen(),
     dispose: () => {
@@ -127,9 +280,14 @@ export function mountRsgApp(
         return;
       }
       active = false;
+      if (captureGlobalErrors && win) {
+        win.removeEventListener("error", onWindowError);
+        win.removeEventListener("unhandledrejection", onUnhandledRejection);
+      }
       if (docFonts && typeof docFonts.removeEventListener === "function") {
         docFonts.removeEventListener("loadingdone", onFontsLoaded);
       }
+      errorOverlay?.destroy();
       hud?.destroy();
       unsubscribeResolution();
       disposeSolid();

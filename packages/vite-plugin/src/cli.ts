@@ -29,15 +29,24 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
       port: parsed.port,
       host: parsed.host,
       pkgRoot: parsed.pkgRoot,
+      resolution: parsed.resolution,
+      title: parsed.title,
       ecp: parsed.ecp,
+      ecpPort: parsed.ecpPort,
       corsProxy: parsed.corsProxy,
       open: parsed.open,
     });
 
     console.log(`[rsg-web] Preview server running at ${started.url}`);
-    console.log(`[rsg-web] Entry:    ${started.entryPath}`);
-    console.log(`[rsg-web] pkg:/ ->  ${started.pkgRoot}`);
-    if (parsed.ecp) {
+    console.log(`[rsg-web] Entry:      ${started.entryPath}`);
+    console.log(`[rsg-web] pkg:/ ->    ${started.pkgRoot}`);
+    console.log(`[rsg-web] Resolution: ${started.resolution}`);
+    if (started.manifestPath) {
+      console.log(`[rsg-web] Manifest:   ${started.manifestPath}`);
+    }
+    if (started.ecpUrl) {
+      console.log(`[rsg-web] ECP server: ${started.ecpUrl} (localhost-only)`);
+    } else if (parsed.ecp) {
       console.log(`[rsg-web] ECP bridge enabled (localhost-only) at ${started.url}`);
     }
     if (parsed.corsProxy) {

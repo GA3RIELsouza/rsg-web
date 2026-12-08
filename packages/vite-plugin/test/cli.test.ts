@@ -7,11 +7,13 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { runCli } from "../src/cli";
+import { parseRsgManifest } from "../src/manifest";
 import {
   createVirtualBootstrapCode,
   createVirtualPreviewHtml,
   discoverPkgRoot,
   discoverPreviewEntry,
+  formatCliHelp,
   parsePreviewCliArgs,
   startPreviewServer,
   VIRTUAL_PREVIEW_ENTRY_URL,
@@ -71,15 +73,47 @@ describe("@rsg-web/vite-plugin zero-config preview CLI", () => {
     });
 
     expect(
-      parsePreviewCliArgs(["preview", "--entry=src/Root.tsx", "--port=0", "--host"])
+      parsePreviewCliArgs([
+        "preview",
+        "--entry=src/Root.tsx",
+        "--port=0",
+        "--host",
+        "--resolution",
+        "720p",
+        "--title",
+        "Custom TV App",
+        "--ecp-port",
+        "8060",
+      ])
     ).toMatchObject({
       entry: "src/Root.tsx",
       port: 0,
       host: "0.0.0.0",
+      resolution: "720p",
+      title: "Custom TV App",
+      ecp: true,
+      ecpPort: 8060,
     });
+
+    expect(
+      parsePreviewCliArgs(["preview", "--resolution=1080p", "--title=InlineTitle", "--ecp-port=8061"])
+    ).toMatchObject({
+      resolution: "1080p",
+      title: "InlineTitle",
+      ecp: true,
+      ecpPort: 8061,
+    });
+
+    const helpText = formatCliHelp();
+    expect(helpText).toContain("--resolution <720p|1080p>");
+    expect(helpText).toContain("--title <name>");
+    expect(helpText).toContain("--ecp-port <number>");
 
     expect(parsePreviewCliArgs(["--help"]).help).toBe(true);
     expect(() => parsePreviewCliArgs(["preview", "--port", "not-a-number"])).toThrow(/Invalid --port/);
+    expect(() => parsePreviewCliArgs(["preview", "--ecp-port", "99999"])).toThrow(/Invalid --ecp-port/);
+    expect(() => parsePreviewCliArgs(["preview", "--resolution", "4k"])).toThrow(/Invalid --resolution/);
+    expect(() => parsePreviewCliArgs(["preview", "--title"])).toThrow(/Missing value for --title/);
     expect(() => parsePreviewCliArgs(["preview", "--unknown"])).toThrow(/Unknown option/);
     expect(() => parsePreviewCliArgs(["bogus"])).toThrow(/Unknown command/);
   });
@@ -126,15 +160,36 @@ describe("@rsg-web/vite-plugin zero-config preview CLI", () => {
     expect(plainCode).not.toContain("attachEcpBridge");
     expect(plainCode).not.toContain("installCorsProxyFetch");
 
+    const manifest = parseRsgManifest(
+      "title=Manifest Demo\nsubtitle=Preview\nmajor_version=2\nminor_version=3\nbuild_version=4\nui_resolutions=hd\ncustom_key=abc\n"
+    );
+
     const fullCode = createVirtualBootstrapCode({
       cwd,
       entryPath,
       ecp: true,
       corsProxy: true,
+      title: "CLI Title Override",
+      manifest,
     });
     expect(fullCode).toContain("installCorsProxyFetch");
     expect(fullCode).toContain("attachEcpBridge");
     expect(fullCode).toContain("svgScreenshotFallback: true");
+    // Inferred 720p stage from manifest `ui_resolutions=hd` + manifest/title runtime wiring
+    expect(fullCode).toContain('"width":1280,"height":720');
+    expect(fullCode).toContain('"custom_key":"abc"');
+    expect(fullCode).toContain('"title":"CLI Title Override"');
+    expect(fullCode).toContain('"version":"2.3.4"');
+    // Deep-link & input end-to-end wiring
+    expect(fullCode).toContain("launchParams={launchParams()}");
+    expect(fullCode).toContain("inputParams={inputParams()}");
+    expect(fullCode).toContain("dispatchRuntimeInput(params)");
+    expect(fullCode).toContain("dispatchRuntimeLaunchParams(params)");
+    // Stateful HMR remounting with HUD state preservation
+    expect(fullCode).toContain("captureHudState(mounted)");
+    expect(fullCode).toContain("applyHudStateToMountOptions");
+    expect(fullCode).toContain("hot.accept(");
+    expect(fullCode).toContain("hot.dispose(");
   });
 
   it("exits cleanly on --help via runCli", async () => {

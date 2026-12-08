@@ -2,13 +2,21 @@ import {
   GraphicsPlatform,
   installRokuCompat,
   RuntimeInterfaces,
+  type AppBeaconName,
   type AppInfo,
   type DeviceInfo,
+  type Input,
+  type InputParams,
+  type LaunchConfig,
+  type LaunchParams,
   type LoggerAPI,
   type LoggerRef,
   type Registry,
   type RegistrySection,
+  type SignalBeacon,
   type UIResolutionRaw,
+  type VoiceHandledStatus,
+  type VoiceInputParams,
 } from "@roku-sdk/interfaces";
 
 export interface RuntimeDisplaySize {
@@ -23,9 +31,41 @@ export interface RuntimeDeviceInfo extends DeviceInfo {
   uiResolution: UIResolutionRaw;
 }
 
+export interface RuntimeAppManager {
+  apiVersion: number;
+  getUptime: () => number;
+  getLastExitInfo: () => { exitCode: string; timestamp: number };
+  getScreensaverTimeout: () => number;
+  isScreensaverActive: () => boolean;
+  getAppInfo: () => AppInfo;
+  startApp: (appId: string, params?: Record<string, string>) => Promise<boolean>;
+  exitApp: () => void;
+}
+
+export interface RuntimeChannelStoreOrderResult {
+  status: string;
+  statusMessage: string;
+  purchases: unknown[];
+}
+
+export interface RuntimeChannelStore {
+  apiVersion: number;
+  getCatalog: () => Promise<unknown[]>;
+  getPurchases: () => Promise<unknown[]>;
+  getAllPurchases: () => Promise<unknown[]>;
+  getUserData: () => Promise<Record<string, string>>;
+  getStoreStatus: () => Promise<{ status: string; isAvailable: boolean }>;
+  doOrder: (order?: unknown) => Promise<RuntimeChannelStoreOrderResult>;
+  requestPartnerOrder: (order?: unknown) => Promise<RuntimeChannelStoreOrderResult>;
+}
+
 export interface RuntimeShimOptions {
   deviceInfo?: Partial<DeviceInfo>;
   appInfo?: Partial<AppInfo>;
+  /** Raw RSG `manifest` key-value entries used to populate `AppInfo` and `AppInfo.getManifestValue()`. */
+  manifest?: Record<string, string>;
+  /** Optional initial launch parameters delivered to `LaunchConfig` observers. */
+  launchParams?: LaunchParams;
   features?: Record<string, boolean>;
   registryPrefix?: string;
   singletons?: Record<string, unknown>;
@@ -280,17 +320,110 @@ function createDeviceInfoShim(overrides: Partial<DeviceInfo> = {}): RuntimeDevic
   };
 }
 
-function createAppInfoShim(overrides: Partial<AppInfo> = {}): AppInfo {
+function createAppInfoShim(
+  overrides: Partial<AppInfo> = {},
+  manifest: Record<string, string> = {}
+): AppInfo {
+  const manifestEntries: Record<string, string> = { ...manifest };
+  const hasVersionPart =
+    Boolean(manifestEntries.major_version) ||
+    Boolean(manifestEntries.minor_version) ||
+    Boolean(manifestEntries.build_version);
+  const manifestVersion = hasVersionPart
+    ? `${manifestEntries.major_version || "0"}.${manifestEntries.minor_version || "0"}.${manifestEntries.build_version || "0"}`
+    : undefined;
+  const manifestTitle = manifestEntries.title?.trim() ? manifestEntries.title.trim() : undefined;
+  const manifestSubtitle = Object.prototype.hasOwnProperty.call(manifestEntries, "subtitle")
+    ? manifestEntries.subtitle
+    : undefined;
+
   return {
     apiVersion: 0,
     id: "dev",
     devId: "rsg-web-dev",
-    version: "0.1.0",
-    title: "RSG Web Preview",
-    subtitle: "",
+    version: manifestVersion ?? "0.1.0",
+    title: manifestTitle ?? "RSG Web Preview",
+    subtitle: manifestSubtitle ?? "",
     isDev: true,
-    getManifestValue: () => null,
+    getManifestValue: (key: string) =>
+      Object.prototype.hasOwnProperty.call(manifestEntries, key) ? manifestEntries[key] : null,
     ...overrides,
+  };
+}
+
+let inputEventHandler: ((params: InputParams) => void) | null = null;
+let voiceInputEventHandler: ((params: VoiceInputParams) => void) | null = null;
+let lastVoiceInputStatus: { id: number; status: VoiceHandledStatus } | null = null;
+let launchParamsHandler: ((params: LaunchParams) => void) | null = null;
+let currentLaunchParams: LaunchParams = {};
+
+function createInputShim(): Input {
+  return {
+    apiVersion: 1,
+    setInputHandler: (handler) => {
+      inputEventHandler = handler;
+    },
+    setVoiceInputHandler: (handler) => {
+      voiceInputEventHandler = handler;
+    },
+    setVoiceInputStatus: (params) => {
+      lastVoiceInputStatus = { id: params.id, status: params.status };
+      return true;
+    },
+  };
+}
+
+function createLaunchConfigShim(): LaunchConfig {
+  return {
+    apiVersion: 1,
+    setLaunchParamsUpdateHandler: (handler) => {
+      launchParamsHandler = handler;
+      if (handler && Object.keys(currentLaunchParams).length > 0) {
+        handler({ ...currentLaunchParams });
+      }
+    },
+  };
+}
+
+function createSignalBeaconShim(): SignalBeacon {
+  return {
+    signal: (beaconName: AppBeaconName) => {
+      console.debug(`[rsg-web:SignalBeacon] ${beaconName}`);
+    },
+  };
+}
+
+function createAppManagerShim(appInfo: AppInfo, startedAtMs: number): RuntimeAppManager {
+  return {
+    apiVersion: 1,
+    getUptime: () => Math.max(0, Date.now() - startedAtMs),
+    getLastExitInfo: () => ({ exitCode: "EXIT_USER_NAV", timestamp: 0 }),
+    getScreensaverTimeout: () => 0,
+    isScreensaverActive: () => false,
+    getAppInfo: () => appInfo,
+    startApp: async () => false,
+    exitApp: () => {},
+  };
+}
+
+function createChannelStoreShim(): RuntimeChannelStore {
+  return {
+    apiVersion: 1,
+    getCatalog: async () => [],
+    getPurchases: async () => [],
+    getAllPurchases: async () => [],
+    getUserData: async () => ({}),
+    getStoreStatus: async () => ({ status: "ok", isAvailable: false }),
+    doOrder: async () => ({
+      status: "unavailable",
+      statusMessage: "ChannelStore purchases are disabled in rsg-web preview.",
+      purchases: [],
+    }),
+    requestPartnerOrder: async () => ({
+      status: "unavailable",
+      statusMessage: "ChannelStore purchases are disabled in rsg-web preview.",
+      purchases: [],
+    }),
   };
 }
 
@@ -302,19 +435,36 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
   installRokuCompat();
 
   uiResolutionChangeHandler = null;
+  inputEventHandler = null;
+  voiceInputEventHandler = null;
+  lastVoiceInputStatus = null;
+  launchParamsHandler = null;
+  currentLaunchParams = options.launchParams ? { ...options.launchParams } : {};
+
+  const startedAtMs = Date.now();
   const features = options.features ?? {};
   const registry = createRegistryShim(options.registryPrefix ?? DEFAULT_REGISTRY_PREFIX);
   const deviceInfo = createDeviceInfoShim(options.deviceInfo);
   activeDeviceInfo = deviceInfo;
-  const appInfo = createAppInfoShim(options.appInfo);
+  const appInfo = createAppInfoShim(options.appInfo, options.manifest);
   activeAppInfo = appInfo;
   const loggerApi = createLoggerApiShim();
+  const input = createInputShim();
+  const launchConfig = createLaunchConfigShim();
+  const signalBeacon = createSignalBeaconShim();
+  const appManager = createAppManagerShim(appInfo, startedAtMs);
+  const channelStore = createChannelStoreShim();
 
   const singletons: Record<string, unknown> = {
     [RuntimeInterfaces.LoggerAPI]: loggerApi,
     [RuntimeInterfaces.Registry]: registry,
     [RuntimeInterfaces.DeviceInfo]: deviceInfo,
     [RuntimeInterfaces.AppInfo]: appInfo,
+    [RuntimeInterfaces.Input]: input,
+    [RuntimeInterfaces.LaunchConfig]: launchConfig,
+    [RuntimeInterfaces.SignalBeacon]: signalBeacon,
+    AppManager: appManager,
+    ChannelStore: channelStore,
     ...options.singletons,
   };
 
@@ -322,7 +472,10 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
     if (key in singletons) {
       return singletons[key];
     }
-    throw new Error(`[rsg-web] Runtime singleton "${key}" is not implemented yet.`);
+    throw new Error(
+      `[rsg-web] Runtime singleton "${key}" is not implemented. ` +
+        `Register a custom mock via mountRsgApp(App, { container, runtime: { singletons: { ${JSON.stringify(key)}: mockImpl } } }).`
+    );
   };
 
   const getRuntimeSingleton = async (key: string): Promise<unknown> => {
@@ -416,4 +569,33 @@ export function updateRuntimeResolution(width: number, height: number): RuntimeD
     // Keep resolution changes resilient to observer errors.
   }
   return activeDeviceInfo;
+}
+
+export function dispatchRuntimeInput(params: InputParams): boolean {
+  if (!inputEventHandler) {
+    return false;
+  }
+  inputEventHandler({ ...params });
+  return true;
+}
+
+export function dispatchRuntimeVoiceInput(params: VoiceInputParams): boolean {
+  if (!voiceInputEventHandler) {
+    return false;
+  }
+  voiceInputEventHandler({ ...params });
+  return true;
+}
+
+export function getLastVoiceInputStatus(): { id: number; status: VoiceHandledStatus } | null {
+  return lastVoiceInputStatus ? { ...lastVoiceInputStatus } : null;
+}
+
+export function dispatchRuntimeLaunchParams(params: LaunchParams): boolean {
+  currentLaunchParams = { ...params };
+  if (!launchParamsHandler) {
+    return false;
+  }
+  launchParamsHandler({ ...currentLaunchParams });
+  return true;
 }

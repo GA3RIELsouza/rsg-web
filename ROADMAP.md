@@ -74,18 +74,18 @@ Goal: Make the opt-in localhost ECP bridge 100% drop-in compatible at the HTTP h
 - [x] Localhost-only hardware-compatible screenshot capture parity (`POST /plugin_inspect` + `GET /pkgs/dev.jpg` / `GET /pkgs/dev.png` with Canvas JPEG/PNG rasterization + SVG fallback, plus `/__rsg_ecp/screenshot`) without colliding with strict `:8060` `/query/*` `404` rules
 - [x] Wire-format parity test suite verifying exact status codes, headers, XML element/attribute schemas, unknown-route `404` handling, and loopback `403` enforcement
 
-## Phase 7 — Real-App Onboarding, HMR & Runtime Resilience (Next Priority)
+## Phase 7 — Real-App Onboarding, HMR & Runtime Resilience (Complete)
 
 Goal: Make dropping `rsg-web` into any real-world RSG 2.0 repository work cleanly out of the box with fast HMR, readable error recovery, and zero-hack runtime/CLI defaults.
 
-- [ ] Automatic `manifest` parsing (`title`, `major_version`/`minor_version`/`build_version`, `ui_resolutions`, custom keys, and `mm_icon_focus_hd`/`fhd` for `/query/icon/dev`) wired into `AppInfo` and `AppInfo.getManifestValue()` in both `rsgWebPlugin` and `rsg-web preview`
-- [ ] `tsconfig.json` `paths` / `baseUrl` resolution in `rsg-web preview` (plus `--resolution 720p|1080p` and `--title` CLI flags) so production repos with path aliases run with zero custom Vite config
-- [ ] Dedicated localhost-only ECP HTTP port option (`--ecp-port 8060` / `ecp: { port: 8060 }`) backed by `createEcpMiddleware`, plus end-to-end deep-link & input plumbing (`URL` query params, `POST /launch/dev?...`, and `POST /input?...` wired into the mounted app root and `Input` runtime events)
-- [ ] Clean-room runtime singleton coverage: add safe shims for commonly accessed runtime singletons (`Input`, `SignalBeacon`, `AppManager`, read-only `ChannelStore` stub) with actionable diagnostic messages when an unsupported singleton is requested
-- [ ] In-stage Error Overlay & SolidJS error boundary in `mountRsgApp`: catch render, effect, and runtime errors and render readable stack traces with a retry/reload control over the stage instead of failing silently to a blank black screen
-- [ ] Clean HMR remounting (`import.meta.hot` dispose/remount in `rsg-web preview` and a reusable helper for custom entries) that preserves Dev HUD state (open drawer, resolution, device profile, focus-bounds overlay) across `.tsx` edits without full page reloads
+- [x] Automatic `manifest` parsing (`title`, `major_version`/`minor_version`/`build_version`, `ui_resolutions`, custom keys, and `mm_icon_focus_hd`/`fhd` for `/query/icon/dev`) wired into `AppInfo` and `AppInfo.getManifestValue()` in both `rsgWebPlugin` and `rsg-web preview`
+- [x] `tsconfig.json` `paths` / `baseUrl` resolution in `rsg-web preview` (plus `--resolution 720p|1080p` and `--title` CLI flags) so production repos with path aliases run with zero custom Vite config
+- [x] Dedicated localhost-only ECP HTTP port option (`--ecp-port 8060` / `ecp: { port: 8060 }`) backed by `createEcpMiddleware`, plus end-to-end deep-link & input plumbing (`URL` query params, `POST /launch/dev?...`, and `POST /input?...` wired into the mounted app root and `Input` runtime events)
+- [x] Clean-room runtime singleton coverage: add safe shims for commonly accessed runtime singletons (`Input`, `LaunchConfig`, `SignalBeacon`, `AppManager`, read-only `ChannelStore` stub) with actionable diagnostic messages when an unsupported singleton is requested
+- [x] In-stage Error Overlay & SolidJS error boundary in `mountRsgApp`: catch render, effect, and runtime errors and render readable stack traces with a retry/reload control over the stage instead of failing silently to a blank black screen
+- [x] Clean HMR remounting (`import.meta.hot` dispose/remount in `rsg-web preview` and a reusable helper for custom entries) that preserves Dev HUD state (open drawer, resolution, device profile, focus-bounds overlay) across `.tsx` edits without full page reloads
 
-## Phase 8 — Dev HUD Debugging Suite
+## Phase 8 — Dev HUD Debugging Suite (Next Priority)
 
 Goal: Turn the collapsible Dev HUD into a full local TV debugger for diagnosing D-pad focus issues, persistent registry state, media playback, and SceneGraph trees.
 

@@ -25,8 +25,8 @@ flowchart LR
 
 | Package | Purpose |
 | --- | --- |
-| [`packages/core`](./packages/core) (`@rsg-web/core`) | Browser DOM renderer implementing `TreeManipulationApi`, transaction/interner/StructuredData plumbing, scaled 1920×1080 / 1280×720 TV stage, `@roku-sdk/text-layout`-aligned text wrapping/ellipsization, `LayoutGroup` / `MaskGroup` / `BoundingTracker` / animation & tween runtimes, keyboard focus bridge, collapsible Dev HUD / Inspector (`attachDevHud` with click-to-inspect node picker, `720p`/`1080p` resolution switcher, and live commit counter), and runtime singleton shims. |
-| [`packages/vite-plugin`](./packages/vite-plugin) (`@rsg-web/vite-plugin`) | Vite plugin compiling universal SolidJS JSX (`moduleName: "@roku-sdk/solid"`), transforming raw TSX in `@roku-sdk/*`, hoisting `@rsg-web/core/shims`, stubbing `.xml`/`.brs` imports, mapping `pkg:/` assets, defining `__DEV__` / `__SIGNAL__`, providing an opt-in dev-server CORS proxy (`corsProxy`), an opt-in localhost-only ECP-compatible HTTP control bridge (`ecp` + `attachEcpBridge`), and the zero-config `rsg-web preview` CLI. |
+| [`packages/core`](./packages/core) (`@rsg-web/core`) | Browser DOM renderer implementing `TreeManipulationApi`, transaction/interner/StructuredData plumbing, scaled 1920×1080 / 1280×720 TV stage, `@roku-sdk/text-layout`-aligned text wrapping/ellipsization, `LayoutGroup` / `MaskGroup` / `BoundingTracker` / animation & tween runtimes, keyboard focus bridge, in-stage Error Overlay (`ErrorBoundary` + Retry/Reload), collapsible Dev HUD / Inspector (`attachDevHud` with click-to-inspect node picker, `720p`/`1080p` resolution switcher, commit counter, and HMR state preservation), and runtime singleton shims (`Registry`, `DeviceInfo`, `AppInfo`, `Input`, `LaunchConfig`, `SignalBeacon`, `AppManager`, `ChannelStore`). |
+| [`packages/vite-plugin`](./packages/vite-plugin) (`@rsg-web/vite-plugin`) | Vite plugin compiling universal SolidJS JSX (`moduleName: "@roku-sdk/solid"`), transforming raw TSX in `@roku-sdk/*`, hoisting `@rsg-web/core/shims`, auto-parsing RSG `manifest` (`virtual:rsg-web/manifest` + icon serving), stubbing `.xml`/`.brs` imports, mapping `pkg:/` assets, defining `__DEV__` / `__SIGNAL__`, providing an opt-in dev-server CORS proxy (`corsProxy`), an opt-in localhost-only ECP-compatible HTTP control bridge (`ecp` with optional dedicated `127.0.0.1` port + `attachEcpBridge`), and the zero-config `rsg-web preview` CLI (with `tsconfig.json` path aliases, deep-link/input plumbing, and stateful HMR). |
 | [`examples/hello-rsg`](./examples/hello-rsg) | Minimal runnable RSG 2.0 SolidJS app using real `@roku-sdk/solid`, `@roku-sdk/components`, and `@roku-sdk/navigation`, plus `?scene=showcase`, `?scene=dialog`, `?scene=grid`, and `?scene=slideshow` visual verification routes with bundled SIL OFL Inter font metrics. |
 
 ## Quickstart
@@ -49,10 +49,10 @@ Open `http://localhost:5173` (or `/?scene=showcase`, `/?scene=dialog`, `/?scene=
 In any existing RSG 2.0 repository with `@rsg-web/core` and `@rsg-web/vite-plugin` installed, launch a browser preview with no `vite.config.ts` required:
 
 ```bash
-pnpm exec rsg-web preview --ecp
+pnpm exec rsg-web preview --ecp-port 8060
 ```
 
-When `--ecp` (or `rsgWebPlugin({ ecp: true })`) is enabled on localhost, standard ECP `curl`/automation calls work against the active preview tab with strict wire-format parity (`text/xml; charset="utf-8"`, empty bodies on `POST`/errors, and `404` on unknown `/query/*` routes):
+`rsg-web preview` automatically reads your project's `manifest` (`AppInfo`, `getManifestValue`, default `720p`/`1080p` stage resolution, and `/query/icon/dev`), resolves `tsconfig.json` `paths` / `baseUrl` aliases, enables stateful HMR preserving Dev HUD state, and renders an in-stage Error Overlay on crashes. When `--ecp` / `--ecp-port 8060` (or `rsgWebPlugin({ ecp: { port: 8060 } })`) is enabled on localhost, standard ECP `curl`/automation calls work against the active preview tab with strict wire-format parity (`text/xml; charset="utf-8"`, empty bodies on `POST`/errors, and `404` on unknown `/query/*` routes):
 
 ```bash
 curl -X POST http://127.0.0.1:5173/keypress/Right
@@ -80,7 +80,7 @@ To update Playwright golden 1920×1080 snapshots after intentional visual change
 
 ## Roadmap
 
-See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–6 complete; Phases 7–9 covering real-app onboarding, Dev HUD debugging suite, and consumer testing utilities/docs next before `v0.1.0`).
+See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–7 complete; Phases 8–9 covering the Dev HUD debugging suite and consumer testing utilities/docs next before `v0.1.0`).
 
 ## License
 

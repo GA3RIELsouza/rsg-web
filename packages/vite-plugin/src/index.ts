@@ -5,7 +5,17 @@ import babelPresetTypescript from "@babel/preset-typescript";
 import babelPresetSolid from "babel-preset-solid";
 import type { Plugin, ResolvedConfig } from "vite";
 
-import { createEcpMiddleware, type RsgEcpOptions } from "./ecp.js";
+import {
+  createEcpMiddleware,
+  startDedicatedEcpServer,
+  type DedicatedEcpServer,
+  type RsgEcpOptions,
+} from "./ecp.js";
+import {
+  discoverRsgManifest,
+  resolveManifestIconPath,
+  type DiscoveredRsgManifest,
+} from "./manifest.js";
 import { createCorsProxyMiddleware, type RsgCorsProxyOptions } from "./proxy.js";
 
 export {
@@ -61,9 +71,22 @@ export {
   formatSgNodesXml,
   isLoopbackAddress,
   isLoopbackRequest,
+  startDedicatedEcpServer,
+  type DedicatedEcpServer,
   type EcpMiddleware,
   type RsgEcpOptions,
 } from "./ecp.js";
+export {
+  discoverRsgManifest,
+  inferIconContentType,
+  parseRsgManifest,
+  readManifestIcon,
+  resolveManifestIconPath,
+  type DiscoveredRsgManifest,
+  type LoadedManifestIcon,
+  type ManifestResolution,
+  type ParsedRsgManifest,
+} from "./manifest.js";
 export {
   createVirtualBootstrapCode,
   createVirtualPreviewHtml,
@@ -78,7 +101,13 @@ export {
   type ParsedPreviewCliArgs,
   type RsgPreviewServerOptions,
   type StartedPreviewServer,
+  type VirtualBootstrapCodeOptions,
 } from "./preview.js";
+export {
+  loadTsconfigAliases,
+  stripJsonCommentsAndTrailingCommas,
+  type ViteAliasEntry,
+} from "./tsconfigPaths.js";
 export {
   createCorsProxyMiddleware,
   isHostAllowed,
@@ -89,6 +118,8 @@ export {
 export interface RsgWebPluginOptions {
   /** Base directory for resolving static `pkg:/...` imports (defaults to Vite's `publicDir` or `root`). */
   pkgRoot?: string;
+  /** Optional path to RSG `manifest` file (auto-discovers `<root>/manifest` by default; pass `false` to disable). */
+  manifestPath?: string | false;
   /** Additional package path patterns inside `node_modules` that ship raw RSG Solid JSX. */
   includePackages?: RegExp[];
   /** Override `__DEV__` define value (defaults to Vite's `command === "serve"`). */
@@ -98,6 +129,9 @@ export interface RsgWebPluginOptions {
   /** Opt-in, localhost-only dev-server ECP-compatible HTTP control bridge (default: false). */
   ecp?: boolean | RsgEcpOptions;
 }
+
+export const VIRTUAL_MANIFEST_ID = "virtual:rsg-web/manifest";
+const RESOLVED_VIRTUAL_MANIFEST_ID = "\0rsg-web-manifest";
 
 const DEFAULT_RSG_PACKAGES = [/[\\/]node_modules[\\/]@roku-sdk[\\/]/];
 const JSX_FILE_RE = /\.[jt]sx(\?.*)?$/;
@@ -266,6 +300,13 @@ export function readImageDimensions(filePath: string): { width: number; height: 
 export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
   const includePackages = [...DEFAULT_RSG_PACKAGES, ...(options.includePackages ?? [])];
   let resolvedConfig: ResolvedConfig | undefined;
+  let discoveredManifest: DiscoveredRsgManifest | null = null;
+  let dedicatedEcpServer: DedicatedEcpServer | null = null;
+
+  const resolveCurrentManifest = (): DiscoveredRsgManifest | null => {
+    const rootDir = resolvedConfig?.root ?? process.cwd();
+    return discoverRsgManifest(rootDir, options.manifestPath);
+  };
 
   return {
     name: "rsg-web",
@@ -296,6 +337,7 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
 
     configResolved(config) {
       resolvedConfig = config;
+      discoveredManifest = resolveCurrentManifest();
     },
 
     configureServer(server) {
@@ -304,16 +346,66 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
         server.middlewares.use(createCorsProxyMiddleware(proxyOptions));
       }
       if (options.ecp) {
-        const ecpOptions = typeof options.ecp === "object" ? options.ecp : {};
-        const ecpMiddleware = createEcpMiddleware(ecpOptions);
-        server.middlewares.use(ecpMiddleware);
-        server.httpServer?.once("close", () => {
-          ecpMiddleware.close();
+        const rawEcpOptions: RsgEcpOptions = typeof options.ecp === "object" ? options.ecp : {};
+        const rootDir = resolvedConfig?.root ?? server.config?.root ?? process.cwd();
+        const pkgBase =
+          options.pkgRoot ??
+          (resolvedConfig?.publicDir && resolvedConfig.publicDir !== ""
+            ? resolvedConfig.publicDir
+            : rootDir);
+        const autoIconPath =
+          rawEcpOptions.appIconPath ??
+          resolveManifestIconPath(discoveredManifest?.manifest, pkgBase, rootDir) ??
+          undefined;
+
+        const ecpMiddleware = createEcpMiddleware({
+          ...rawEcpOptions,
+          ...(autoIconPath ? { appIconPath: autoIconPath } : {}),
         });
+        server.middlewares.use(ecpMiddleware);
+
+        const shutdownEcp = () => {
+          ecpMiddleware.close();
+          if (dedicatedEcpServer) {
+            const toClose = dedicatedEcpServer;
+            dedicatedEcpServer = null;
+            void toClose.close();
+          }
+        };
+
+        server.httpServer?.once("close", shutdownEcp);
+        if (typeof server.close === "function") {
+          // Wrap `server.close` so dedicated ECP sockets finish closing before `server.close()` resolves.
+          const origClose = server.close.bind(server);
+          server.close = async () => {
+            const toClose = dedicatedEcpServer;
+            dedicatedEcpServer = null;
+            ecpMiddleware.close();
+            if (toClose) {
+              await toClose.close();
+            }
+            await origClose();
+          };
+        }
+
+        if (typeof rawEcpOptions.port === "number") {
+          return startDedicatedEcpServer(ecpMiddleware, rawEcpOptions.port).then((started) => {
+            dedicatedEcpServer = started;
+            rawEcpOptions.onServerReady?.({
+              port: started.port,
+              url: started.url,
+            });
+          });
+        }
       }
+      return undefined;
     },
 
     async resolveId(source, importer, resolveOptions) {
+      if (source === VIRTUAL_MANIFEST_ID || source === RESOLVED_VIRTUAL_MANIFEST_ID) {
+        return RESOLVED_VIRTUAL_MANIFEST_ID;
+      }
+
       if (STUB_EXT_RE.test(source)) {
         const cleanSource = stripQuery(source);
         const resolved = importer
@@ -362,6 +454,29 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
     },
 
     load(id) {
+      if (id === RESOLVED_VIRTUAL_MANIFEST_ID) {
+        const current = discoveredManifest ?? resolveCurrentManifest();
+        const parsed = current?.manifest ?? null;
+        const raw = parsed?.raw ?? {};
+        const appInfo: Record<string, string> = {};
+        if (parsed?.title !== undefined) {
+          appInfo.title = parsed.title;
+        }
+        if (parsed?.subtitle !== undefined) {
+          appInfo.subtitle = parsed.subtitle;
+        }
+        if (parsed?.version !== undefined) {
+          appInfo.version = parsed.version;
+        }
+        return [
+          `export const manifest = ${JSON.stringify(raw)};`,
+          `export const parsed = ${JSON.stringify(parsed)};`,
+          `export const appInfo = ${JSON.stringify(appInfo)};`,
+          `export default { manifest, parsed, appInfo };`,
+          "",
+        ].join("\n");
+      }
+
       if (id.startsWith("\0rsg-web-stub:")) {
         const targetPath = id.slice("\0rsg-web-stub:".length);
         const stem = path.basename(targetPath, path.extname(targetPath));

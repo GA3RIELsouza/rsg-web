@@ -2,7 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Plugin, ViteDevServer } from "vite";
 
+import type { RsgEcpOptions } from "./ecp.js";
 import { rsgWebPlugin } from "./index.js";
+import {
+  discoverRsgManifest,
+  resolveManifestIconPath,
+  type ManifestResolution,
+  type ParsedRsgManifest,
+} from "./manifest.js";
+import { loadTsconfigAliases } from "./tsconfigPaths.js";
 
 export const VIRTUAL_PREVIEW_ENTRY_URL = "/@rsg-web-preview-entry.tsx";
 export const VIRTUAL_PREVIEW_ENTRY_ID = "\0rsg-web-preview-entry.tsx";
@@ -24,7 +32,10 @@ export interface ParsedPreviewCliArgs {
   port: number;
   host: string;
   pkgRoot?: string;
+  resolution?: ManifestResolution;
+  title?: string;
   ecp: boolean;
+  ecpPort?: number;
   corsProxy: boolean;
   open: boolean;
   help: boolean;
@@ -36,7 +47,11 @@ export interface RsgPreviewServerOptions {
   port?: number;
   host?: string;
   pkgRoot?: string;
-  ecp?: boolean;
+  manifestPath?: string | false;
+  resolution?: ManifestResolution;
+  title?: string;
+  ecp?: boolean | RsgEcpOptions;
+  ecpPort?: number;
   corsProxy?: boolean;
   open?: boolean;
   logLevel?: "info" | "warn" | "error" | "silent";
@@ -46,9 +61,25 @@ export interface StartedPreviewServer {
   server: ViteDevServer;
   url: string;
   port: number;
+  ecpUrl?: string;
+  ecpPort?: number;
+  resolution: ManifestResolution;
+  title: string;
+  manifest?: ParsedRsgManifest;
+  manifestPath?: string;
   entryPath: string;
   pkgRoot: string;
   close: () => Promise<void>;
+}
+
+export interface VirtualBootstrapCodeOptions {
+  cwd: string;
+  entryPath: string;
+  ecp?: boolean;
+  corsProxy?: boolean;
+  resolution?: ManifestResolution;
+  title?: string;
+  manifest?: ParsedRsgManifest | null;
 }
 
 export function formatCliHelp(): string {
@@ -59,24 +90,35 @@ export function formatCliHelp(): string {
     "  rsg-web preview [entry] [options]",
     "",
     "Options:",
-    "  -e, --entry <path>     Entry component file (auto-discovers src/index.tsx, src/App.tsx, src/main.tsx)",
-    "  -p, --port <number>    Dev server port (default: 5173)",
-    "      --host [host]      Host to bind (default: localhost)",
-    "      --pkg-root <dir>   Base directory for pkg:/ assets (default: public/ or cwd)",
-    "      --ecp              Enable localhost-only ECP-compatible HTTP control bridge + browser relay",
-    "      --cors-proxy       Enable dev-server CORS proxy middleware + browser fetch helper",
-    "      --open             Open preview automatically in default browser",
-    "  -h, --help             Show this help message",
+    "  -e, --entry <path>            Entry component file (auto-discovers src/index.tsx, src/App.tsx, src/main.tsx)",
+    "  -p, --port <number>           Dev server port (default: 5173)",
+    "      --host [host]             Host to bind (default: localhost)",
+    "      --pkg-root <dir>          Base directory for pkg:/ assets (default: public/ or cwd)",
+    "      --resolution <720p|1080p> Stage resolution (default: inferred from manifest ui_resolutions or 1080p)",
+    "      --title <name>            Override HTML <title> and AppInfo.title",
+    "      --ecp                     Enable localhost-only ECP-compatible HTTP control bridge + browser relay",
+    "      --ecp-port <number>       Expose ECP bridge on a dedicated 127.0.0.1-only port (e.g. 8060; implies --ecp)",
+    "      --cors-proxy              Enable dev-server CORS proxy middleware + browser fetch helper",
+    "      --open                    Open preview automatically in default browser",
+    "  -h, --help                    Show this help message",
     "",
   ].join("\n");
 }
 
-function parsePort(raw: string): number {
+function parsePort(raw: string, flagName = "--port"): number {
   const num = Number(raw);
   if (!Number.isInteger(num) || num < 0 || num > 65535) {
-    throw new Error(`Invalid --port value "${raw}". Expected an integer between 0 and 65535.`);
+    throw new Error(`Invalid ${flagName} value "${raw}". Expected an integer between 0 and 65535.`);
   }
   return num;
+}
+
+function parseResolution(raw: string): ManifestResolution {
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "720p" || normalized === "1080p") {
+    return normalized;
+  }
+  throw new Error(`Invalid --resolution value "${raw}". Expected "720p" or "1080p".`);
 }
 
 export function parsePreviewCliArgs(argv: string[]): ParsedPreviewCliArgs {
@@ -115,6 +157,48 @@ export function parsePreviewCliArgs(argv: string[]): ParsedPreviewCliArgs {
       result.ecp = true;
       continue;
     }
+    if (arg === "--ecp-port") {
+      const next = argv[++index];
+      if (!next) {
+        throw new Error("Missing value for --ecp-port.");
+      }
+      result.ecpPort = parsePort(next, "--ecp-port");
+      result.ecp = true;
+      continue;
+    }
+    if (arg.startsWith("--ecp-port=")) {
+      result.ecpPort = parsePort(arg.slice("--ecp-port=".length), "--ecp-port");
+      result.ecp = true;
+      continue;
+    }
+    if (arg === "--resolution") {
+      const next = argv[++index];
+      if (!next) {
+        throw new Error("Missing value for --resolution.");
+      }
+      result.resolution = parseResolution(next);
+      continue;
+    }
+    if (arg.startsWith("--resolution=")) {
+      result.resolution = parseResolution(arg.slice("--resolution=".length));
+      continue;
+    }
+    if (arg === "--title") {
+      const next = argv[++index];
+      if (!next) {
+        throw new Error("Missing value for --title.");
+      }
+      result.title = next;
+      continue;
+    }
+    if (arg.startsWith("--title=")) {
+      const value = arg.slice("--title=".length);
+      if (!value) {
+        throw new Error("Missing value for --title.");
+      }
+      result.title = value;
+      continue;
+    }
     if (arg === "--cors-proxy") {
       result.corsProxy = true;
       continue;
@@ -128,11 +212,11 @@ export function parsePreviewCliArgs(argv: string[]): ParsedPreviewCliArgs {
       if (!next) {
         throw new Error(`Missing value for ${arg}.`);
       }
-      result.port = parsePort(next);
+      result.port = parsePort(next, arg);
       continue;
     }
     if (arg.startsWith("--port=")) {
-      result.port = parsePort(arg.slice("--port=".length));
+      result.port = parsePort(arg.slice("--port=".length), "--port");
       continue;
     }
     if (arg === "--host") {
@@ -220,6 +304,14 @@ export function discoverPkgRoot(cwd: string, explicitPkgRoot?: string): string {
   return baseDir;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 export function createVirtualPreviewHtml(title = "rsg-web Preview"): string {
   return [
     "<!doctype html>",
@@ -227,7 +319,7 @@ export function createVirtualPreviewHtml(title = "rsg-web Preview"): string {
     "  <head>",
     '    <meta charset="UTF-8" />',
     '    <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
-    `    <title>${title}</title>`,
+    `    <title>${escapeHtml(title)}</title>`,
     "    <style>",
     "      html, body, #app {",
     "        margin: 0;",
@@ -257,13 +349,27 @@ function toViteImportSpecifier(cwd: string, targetFilePath: string): string {
   return normalized.startsWith("/") ? `/@fs${normalized}` : `/@fs/${normalized}`;
 }
 
-export function createVirtualBootstrapCode(options: {
-  cwd: string;
-  entryPath: string;
-  ecp?: boolean;
-  corsProxy?: boolean;
-}): string {
+export function createVirtualBootstrapCode(options: VirtualBootstrapCodeOptions): string {
   const entryImport = toViteImportSpecifier(options.cwd, options.entryPath);
+  const resolution: ManifestResolution =
+    options.resolution ?? options.manifest?.preferredResolution ?? "1080p";
+  const stageDims =
+    resolution === "720p" ? { width: 1280, height: 720 } : { width: 1920, height: 1080 };
+
+  const manifestRaw = options.manifest?.raw ?? {};
+  const appInfoOverrides: Record<string, string> = {};
+  if (options.title) {
+    appInfoOverrides.title = options.title;
+  } else if (options.manifest?.title) {
+    appInfoOverrides.title = options.manifest.title;
+  }
+  if (options.manifest?.subtitle !== undefined) {
+    appInfoOverrides.subtitle = options.manifest.subtitle;
+  }
+  if (options.manifest?.version) {
+    appInfoOverrides.version = options.manifest.version;
+  }
+
   const clientImports: string[] = [];
   if (options.corsProxy) {
     clientImports.push("installCorsProxyFetch");
@@ -272,12 +378,22 @@ export function createVirtualBootstrapCode(options: {
     clientImports.push("attachEcpBridge");
   }
 
+  const coreImports = [
+    "applyHudStateToMountOptions",
+    "captureHudState",
+    "createKeyboardFocusBridge",
+    "dispatchRuntimeInput",
+    "dispatchRuntimeLaunchParams",
+    "mountRsgApp",
+    "type DevHudStateSnapshot",
+  ];
+
   const lines: string[] = [
     'import "@rsg-web/core/shims";',
     "",
     'import type { RemoteKeyEvent } from "@roku-sdk/interfaces";',
     'import { createSignal } from "@roku-sdk/solid";',
-    'import { createKeyboardFocusBridge, mountRsgApp } from "@rsg-web/core";',
+    `import { ${coreImports.join(", ")} } from "@rsg-web/core";`,
   ];
 
   if (clientImports.length > 0) {
@@ -289,7 +405,7 @@ export function createVirtualBootstrapCode(options: {
   lines.push(`import * as EntryModule from ${JSON.stringify(entryImport)};`, "");
 
   if (options.corsProxy) {
-    lines.push("installCorsProxyFetch();", "");
+    lines.push("const uninstallCorsProxy = installCorsProxyFetch();", "");
   }
 
   lines.push(
@@ -298,16 +414,38 @@ export function createVirtualBootstrapCode(options: {
     '  throw new Error("[rsg-web preview] Missing #app container");',
     "}",
     "",
-    "const mod = EntryModule as Record<string, unknown>;",
-    'const TargetApp = typeof mod.default === "function"',
-    "  ? (mod.default as (props: Record<string, unknown>) => any)",
-    '  : typeof mod.App === "function"',
-    "    ? (mod.App as (props: Record<string, unknown>) => any)",
-    "    : null;",
+    `const INITIAL_STAGE = ${JSON.stringify(stageDims)};`,
+    `const MANIFEST_RAW: Record<string, string> = ${JSON.stringify(manifestRaw)};`,
+    `const APP_INFO_OVERRIDES: Record<string, string> = ${JSON.stringify(appInfoOverrides)};`,
     "",
-    "if (TargetApp) {",
+    "function readUrlSearchParams(): Record<string, string> {",
+    "  const params: Record<string, string> = {};",
+    "  new URLSearchParams(window.location.search).forEach((value, key) => {",
+    "    params[key] = value;",
+    "  });",
+    "  return params;",
+    "}",
+    "",
+    "let lastLaunchParams: Record<string, string> = readUrlSearchParams();",
+    "",
+    "function mountEntry(",
+    "  mod: Record<string, unknown>,",
+    "  savedHudState?: DevHudStateSnapshot | null",
+    "): (() => DevHudStateSnapshot | null) | null {",
+    '  const TargetApp = typeof mod.default === "function"',
+    "    ? (mod.default as (props: Record<string, unknown>) => any)",
+    '    : typeof mod.App === "function"',
+    "      ? (mod.App as (props: Record<string, unknown>) => any)",
+    "      : null;",
+    "",
+    "  if (!TargetApp) {",
+    "    return null;",
+    "  }",
+    "",
     "  const [keyEvent, setKeyEvent] = createSignal<RemoteKeyEvent | null>(null);",
     "  const [focusActive, setFocusActive] = createSignal(true);",
+    "  const [launchParams, setLaunchParams] = createSignal<Record<string, string>>({ ...lastLaunchParams });",
+    "  const [inputParams, setInputParams] = createSignal<Record<string, string> | null>(null);",
     "  let handledKeys: Record<string, boolean> | undefined;",
     "",
     "  const setHandledKeys = (keys: Record<string, boolean>) => {",
@@ -319,7 +457,22 @@ export function createVirtualBootstrapCode(options: {
     "    isFocusActive: () => focusActive(),",
     "    getHandledKeys: () => handledKeys,",
     "  });",
-    "  bridge.attach(window);",
+    "  const detachBridge = bridge.attach(window);",
+    "",
+    "  const mountOptions = applyHudStateToMountOptions(",
+    "    {",
+    "      container,",
+    "      stage: INITIAL_STAGE,",
+    "      runtime: {",
+    "        manifest: MANIFEST_RAW,",
+    "        appInfo: APP_INFO_OVERRIDES,",
+    "        launchParams: lastLaunchParams,",
+    "      },",
+    "      onModalOpenChange: (isOpen) => setFocusActive(!isOpen),",
+    "      hud: { focusBridge: bridge },",
+    "    },",
+    "    savedHudState",
+    "  );",
     "",
     "  const mounted = mountRsgApp(",
     "    () => (",
@@ -327,28 +480,88 @@ export function createVirtualBootstrapCode(options: {
     "        keyEvent={keyEvent()}",
     "        focusActive={focusActive()}",
     "        setHandledKeys={setHandledKeys}",
+    "        launchParams={launchParams()}",
+    "        inputParams={inputParams()}",
     "      />",
     "    ),",
-    "    {",
-    "      container,",
-    "      onModalOpenChange: (isOpen) => setFocusActive(!isOpen),",
-    "      hud: { focusBridge: bridge },",
-    "    }",
+    "    mountOptions",
     "  );"
   );
 
   if (options.ecp) {
     lines.push(
-      "  attachEcpBridge({",
+      "  const ecpBridge = attachEcpBridge({",
       "    host: mounted.host,",
       "    stage: mounted.stage,",
       "    focusBridge: bridge,",
       "    svgScreenshotFallback: true,",
+      "    onLaunch: (params, appId) => {",
+      "      lastLaunchParams = { ...params };",
+      "      setLaunchParams({ ...params });",
+      "      dispatchRuntimeLaunchParams(params);",
+      "      if (window.location?.href && window.history?.replaceState) {",
+      "        const nextUrl = new URL(window.location.href);",
+      "        for (const [k, v] of Object.entries(params)) {",
+      "          nextUrl.searchParams.set(k, v);",
+      "        }",
+      '        window.history.replaceState(null, "", nextUrl.toString());',
+      "      }",
+      '      if (typeof CustomEvent === "function") {',
+      '        window.dispatchEvent(new CustomEvent("rsg:ecp-launch", { detail: { appId, params } }));',
+      "      }",
+      "    },",
+      "    onInput: (params) => {",
+      "      setInputParams({ ...params });",
+      "      dispatchRuntimeInput(params);",
+      "    },",
       "  });"
     );
   }
 
-  lines.push("}", "");
+  lines.push(
+    "",
+    "  return () => {",
+    "    const hudState = captureHudState(mounted);"
+  );
+  if (options.ecp) {
+    lines.push("    ecpBridge.disconnect();");
+  }
+  lines.push(
+    "    detachBridge();",
+    "    mounted.dispose();",
+    "    return hudState;",
+    "  };",
+    "}",
+    "",
+    "const hot = (import.meta as unknown as {",
+    "  hot?: {",
+    "    data: Record<string, unknown>;",
+    "    accept: (deps: string[], cb: (mods: Array<Record<string, unknown> | undefined>) => void) => void;",
+    "    dispose: (cb: (data: Record<string, unknown>) => void) => void;",
+    "  };",
+    "}).hot;",
+    "",
+    "const restoredHudState =",
+    "  (hot?.data?.__rsgWebHudState as DevHudStateSnapshot | null | undefined) ?? null;",
+    "let cleanupCurrent = mountEntry(EntryModule as Record<string, unknown>, restoredHudState);",
+    "",
+    "if (hot) {",
+    `  hot.accept([${JSON.stringify(entryImport)}], (mods) => {`,
+    "    const nextMod = Array.isArray(mods) ? mods[0] : undefined;",
+    "    if (!nextMod) {",
+    "      return;",
+    "    }",
+    "    const savedHudState = cleanupCurrent?.() ?? null;",
+    "    cleanupCurrent = mountEntry(nextMod, savedHudState);",
+    "  });",
+    "  hot.dispose((data) => {",
+    "    data.__rsgWebHudState = cleanupCurrent?.() ?? null;",
+    "    cleanupCurrent = null;"
+  );
+  if (options.corsProxy) {
+    lines.push("    uninstallCorsProxy();");
+  }
+  lines.push("  });", "}", "");
 
   return lines.join("\n");
 }
@@ -358,13 +571,19 @@ function createVirtualPreviewPlugin(options: {
   entryPath: string;
   ecp: boolean;
   corsProxy: boolean;
+  resolution: ManifestResolution;
+  title: string;
+  manifest: ParsedRsgManifest | null;
 }): Plugin {
-  const html = createVirtualPreviewHtml(`rsg-web Preview · ${path.basename(options.entryPath)}`);
+  const html = createVirtualPreviewHtml(options.title);
   const bootstrapCode = createVirtualBootstrapCode({
     cwd: options.cwd,
     entryPath: options.entryPath,
     ecp: options.ecp,
     corsProxy: options.corsProxy,
+    resolution: options.resolution,
+    title: options.title,
+    manifest: options.manifest,
   });
 
   return {
@@ -423,10 +642,38 @@ export async function startPreviewServer(
   const cwd = path.resolve(options.cwd ?? process.cwd());
   const entryPath = discoverPreviewEntry(cwd, options.entry);
   const pkgRoot = discoverPkgRoot(cwd, options.pkgRoot);
-  const ecp = options.ecp === true;
+  const discoveredManifest = discoverRsgManifest(cwd, options.manifestPath);
+  const manifest = discoveredManifest?.manifest ?? null;
+  const resolution: ManifestResolution =
+    options.resolution ?? manifest?.preferredResolution ?? "1080p";
+  const title =
+    options.title ?? manifest?.title ?? `rsg-web Preview · ${path.basename(entryPath)}`;
+
+  const ecpBaseOptions: RsgEcpOptions | undefined =
+    typeof options.ecp === "object" ? options.ecp : undefined;
+  const ecpEnabled = Boolean(options.ecp) || typeof options.ecpPort === "number";
+  const requestedEcpPort = options.ecpPort ?? ecpBaseOptions?.port;
   const corsProxy = options.corsProxy === true;
   const host = options.host ?? "localhost";
   const port = options.port ?? 5173;
+
+  const tsconfigAliases = loadTsconfigAliases(cwd);
+  const manifestIconPath = resolveManifestIconPath(manifest, pkgRoot, cwd);
+
+  let boundEcpInfo: { port: number; url: string } | undefined;
+  const ecpPluginOption: boolean | RsgEcpOptions = ecpEnabled
+    ? {
+        ...ecpBaseOptions,
+        ...(typeof requestedEcpPort === "number" ? { port: requestedEcpPort } : {}),
+        ...(manifestIconPath && !ecpBaseOptions?.appIconPath
+          ? { appIconPath: manifestIconPath }
+          : {}),
+        onServerReady: (info) => {
+          boundEcpInfo = info;
+          ecpBaseOptions?.onServerReady?.(info);
+        },
+      }
+    : false;
 
   const { createServer, searchForWorkspaceRoot } = await import("vite");
   const server = await createServer({
@@ -434,6 +681,7 @@ export async function startPreviewServer(
     publicDir: pkgRoot !== cwd ? pkgRoot : false,
     configFile: false,
     logLevel: options.logLevel ?? "info",
+    resolve: tsconfigAliases.length > 0 ? { alias: tsconfigAliases } : undefined,
     server: {
       host,
       port,
@@ -443,10 +691,19 @@ export async function startPreviewServer(
       },
     },
     plugins: [
-      createVirtualPreviewPlugin({ cwd, entryPath, ecp, corsProxy }),
+      createVirtualPreviewPlugin({
+        cwd,
+        entryPath,
+        ecp: ecpEnabled,
+        corsProxy,
+        resolution,
+        title,
+        manifest,
+      }),
       rsgWebPlugin({
         pkgRoot,
-        ecp,
+        manifestPath: options.manifestPath,
+        ecp: ecpPluginOption,
         corsProxy,
       }),
     ],
@@ -466,6 +723,10 @@ export async function startPreviewServer(
     server,
     url,
     port: actualPort,
+    ...(boundEcpInfo ? { ecpUrl: boundEcpInfo.url, ecpPort: boundEcpInfo.port } : {}),
+    resolution,
+    title,
+    ...(manifest ? { manifest, manifestPath: discoveredManifest?.filePath } : {}),
     entryPath,
     pkgRoot,
     close: () => server.close(),

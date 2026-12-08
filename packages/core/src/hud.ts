@@ -72,12 +72,21 @@ export interface DevHudResolution {
   mode: string;
 }
 
+export interface DevHudStateSnapshot {
+  isOpen: boolean;
+  resolution: { width: number; height: number };
+  activeProfileId: string;
+  focusBoundsEnabled: boolean;
+}
+
 export interface DevHudOptions {
   stage: StageHandle;
   host: DomTreeHost;
   focusBridge?: KeyboardFocusBridge;
   defaultOpen?: boolean;
   defaultFocusBounds?: boolean;
+  /** Optional saved HUD state snapshot to restore immediately (used across HMR remounts). */
+  initialState?: Partial<DevHudStateSnapshot>;
   toggleKey?: string | null;
   profiles?: DeviceProfilePreset[];
   onProfileChange?: (profile: DeviceProfilePreset) => void;
@@ -99,6 +108,8 @@ export interface DevHudHandle {
   setResolution: (target: StageResolutionPreset | { width: number; height: number }) => void;
   getActiveProfileId: () => string;
   setProfile: (profileId: string) => boolean;
+  getState: () => DevHudStateSnapshot;
+  restoreState: (state: Partial<DevHudStateSnapshot>) => void;
   refreshTree: () => void;
   destroy: () => void;
 }
@@ -1001,6 +1012,42 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     renderFocusRing();
   });
 
+  const getState = (): DevHudStateSnapshot => ({
+    isOpen: open,
+    resolution: { width: stage.width, height: stage.height },
+    activeProfileId,
+    focusBoundsEnabled,
+  });
+
+  const restoreState = (state: Partial<DevHudStateSnapshot>) => {
+    if (destroyed || !state) {
+      return;
+    }
+    // Apply profile before resolution so a custom resolution override (e.g. 1080p on a 720p profile) is preserved.
+    if (typeof state.activeProfileId === "string" && state.activeProfileId) {
+      setProfile(state.activeProfileId);
+    }
+    if (
+      state.resolution &&
+      typeof state.resolution.width === "number" &&
+      typeof state.resolution.height === "number" &&
+      state.resolution.width > 0 &&
+      state.resolution.height > 0
+    ) {
+      setResolution(state.resolution);
+    }
+    if (typeof state.focusBoundsEnabled === "boolean") {
+      setFocusBoundsEnabled(state.focusBoundsEnabled);
+    }
+    if (typeof state.isOpen === "boolean") {
+      setOpen(state.isOpen);
+    }
+  };
+
+  if (options.initialState) {
+    restoreState(options.initialState);
+  }
+
   updateToggleLabel();
   updatePickerUi();
   refreshTree();
@@ -1024,6 +1071,8 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     setResolution,
     getActiveProfileId: () => activeProfileId,
     setProfile,
+    getState,
+    restoreState,
     refreshTree,
     destroy: () => {
       if (destroyed) {

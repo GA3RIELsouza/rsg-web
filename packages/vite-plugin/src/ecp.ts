@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import http, { type IncomingMessage, type ServerResponse } from "node:http";
 
 import {
   DEFAULT_ECP_RELAY_PATH,
@@ -17,6 +17,14 @@ import {
   type EcpSerializedNode,
   type EcpSgNodesSnapshot,
 } from "./client.js";
+import { readManifestIcon } from "./manifest.js";
+
+export interface DedicatedEcpServer {
+  server: http.Server;
+  port: number;
+  url: string;
+  close: () => Promise<void>;
+}
 
 export interface RsgEcpOptions {
   /** Optional URL prefix for ECP endpoints (default: "" so `/keypress/:key`, `/query/device-info`, etc. live at root). */
@@ -38,6 +46,19 @@ export interface RsgEcpOptions {
    * Defaults to `true` since these paths do not collide with ECP `:8060` routes.
    */
   pluginInspect?: boolean;
+  /**
+   * Optional dedicated strictly `127.0.0.1`-only HTTP port to expose the exact same ECP middleware
+   * instance alongside the Vite dev server (e.g. `8060`).
+   */
+  port?: number;
+  /**
+   * Optional absolute file path to a local app icon image (e.g. resolved from `manifest`
+   * `mm_icon_focus_fhd` / `mm_icon_focus_hd`) served for `GET /query/icon/dev` when the browser
+   * bridge does not supply a custom `getAppIcon` override.
+   */
+  appIconPath?: string;
+  /** Optional callback invoked once the dedicated localhost ECP HTTP server is bound. */
+  onServerReady?: (info: { port: number; url: string }) => void;
 }
 
 export interface EcpMiddleware {
@@ -1214,6 +1235,18 @@ export function createEcpMiddleware(options: RsgEcpOptions = {}): EcpMiddleware 
           sendRelayFailure(res, reply, 404);
           return;
         }
+        const isDefault =
+          Boolean(reply.body && typeof reply.body === "object" && (reply.body as { isDefault?: boolean }).isDefault);
+        if (isDefault && options.appIconPath) {
+          const manifestIcon = readManifestIcon(options.appIconPath);
+          if (manifestIcon) {
+            res.statusCode = 200;
+            res.setHeader("Content-Type", manifestIcon.contentType);
+            res.setHeader("Cache-Control", "no-cache");
+            res.end(manifestIcon.bytes);
+            return;
+          }
+        }
         const binary = Buffer.from(reply.bodyBase64, "base64");
         res.statusCode = 200;
         res.setHeader("Content-Type", reply.contentType ?? "image/png");
@@ -1490,4 +1523,57 @@ export function createEcpMiddleware(options: RsgEcpOptions = {}): EcpMiddleware 
   };
 
   return middleware;
+}
+
+export async function startDedicatedEcpServer(
+  middleware: EcpMiddleware,
+  port: number
+): Promise<DedicatedEcpServer> {
+  const server = http.createServer((req, res) => {
+    middleware(req, res, (err) => {
+      if (err) {
+        res.statusCode = 500;
+        res.end();
+        return;
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    const onError = (err: Error) => {
+      server.off("listening", onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      resolve();
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    // Strictly bind loopback only so the local ECP control bridge is never exposed on LAN.
+    server.listen(port, "127.0.0.1");
+  });
+
+  const addr = server.address();
+  const actualPort = addr && typeof addr === "object" ? addr.port : port;
+  const url = `http://127.0.0.1:${actualPort}`;
+  let closed = false;
+
+  return {
+    server,
+    port: actualPort,
+    url,
+    close: () => {
+      if (closed) {
+        return Promise.resolve();
+      }
+      closed = true;
+      return new Promise<void>((resolve) => {
+        server.closeAllConnections?.();
+        server.close(() => resolve());
+      });
+    },
+  };
 }

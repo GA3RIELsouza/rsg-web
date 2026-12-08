@@ -1449,6 +1449,7 @@ export function attachEcpBridge(options: EcpBridgeOptions): EcpBridgeHandle {
             ok: true,
             status: 200,
             contentType: "image/png",
+            body: { isDefault: true },
             bodyBase64: DEFAULT_APP_ICON_PNG_BASE64,
           };
         }

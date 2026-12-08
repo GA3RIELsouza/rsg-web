@@ -17,9 +17,16 @@ export {
 } from "./boundingTracker";
 export { syncBusySpinnerNode } from "./busySpinner";
 export {
+  applyHudStateToMountOptions,
+  captureHudState,
+  DEFAULT_HMR_HUD_STATE_KEY,
   mountRsgApp,
+  mountRsgAppWithHmr,
+  type HmrHotContext,
   type MountedRsgApp,
+  type MountErrorOverlayOptions,
   type MountHudOptions,
+  type MountRsgAppHmrOptions,
   type MountRsgAppOptions,
 } from "./bootstrap";
 export { parseRsgColor } from "./color";
@@ -30,6 +37,12 @@ export {
   type DialogTreeNode,
 } from "./dialog";
 export { applyEffectStyles, type EffectProps } from "./effect";
+export {
+  createErrorOverlay,
+  normalizeOverlayError,
+  type ErrorOverlayHandle,
+  type ErrorOverlayOptions,
+} from "./errorOverlay";
 export {
   DEFAULT_SYSTEM_FONT_FAMILY,
   registerFontFace,
@@ -43,6 +56,7 @@ export {
   type DevHudHandle,
   type DevHudOptions,
   type DevHudResolution,
+  type DevHudStateSnapshot,
   type DeviceProfilePreset,
   type StageResolutionPreset,
 } from "./hud";
@@ -85,11 +99,18 @@ export {
 } from "./nodes";
 export { syncPosterNode, type PosterLikeNode } from "./poster";
 export {
+  dispatchRuntimeInput,
+  dispatchRuntimeLaunchParams,
+  dispatchRuntimeVoiceInput,
+  getLastVoiceInputStatus,
   getRuntimeAppInfo,
   getRuntimeDeviceInfo,
   installRuntimeShims,
   updateRuntimeDeviceInfo,
   updateRuntimeResolution,
+  type RuntimeAppManager,
+  type RuntimeChannelStore,
+  type RuntimeChannelStoreOrderResult,
   type RuntimeDeviceInfo,
   type RuntimeDisplaySize,
   type RuntimeShimOptions,
