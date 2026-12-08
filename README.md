@@ -52,15 +52,20 @@ In any existing RSG 2.0 repository with `@rsg-web/core` and `@rsg-web/vite-plugi
 pnpm exec rsg-web preview --ecp
 ```
 
-When `--ecp` (or `rsgWebPlugin({ ecp: true })`) is enabled on localhost, standard `curl`/automation calls work against the active preview tab:
+When `--ecp` (or `rsgWebPlugin({ ecp: true })`) is enabled on localhost, standard ECP `curl`/automation calls work against the active preview tab with strict wire-format parity (`text/xml; charset="utf-8"`, empty bodies on `POST`/errors, and `404` on unknown `/query/*` routes):
 
 ```bash
 curl -X POST http://127.0.0.1:5173/keypress/Right
 curl -X POST http://127.0.0.1:5173/keypress/Select
 curl -X POST "http://127.0.0.1:5173/launch/dev?scene=showcase"
+curl -X POST "http://127.0.0.1:5173/input?contentId=ep-1"
 curl http://127.0.0.1:5173/query/device-info
-curl http://127.0.0.1:5173/query/scenegraph
-curl http://127.0.0.1:5173/query/screenshot > stage.svg
+curl http://127.0.0.1:5173/query/active-app
+curl http://127.0.0.1:5173/query/app-ui
+curl http://127.0.0.1:5173/query/media-player
+# Hardware-compatible dev screenshot workflow (or use /__rsg_ecp/screenshot?format=png|jpeg|svg):
+curl -X POST -F "mysubmit=Screenshot" http://127.0.0.1:5173/plugin_inspect
+curl http://127.0.0.1:5173/pkgs/dev.jpg -o stage.jpg
 ```
 
 To update Playwright golden 1920×1080 snapshots after intentional visual changes, run `pnpm test:visual:update`.
@@ -75,7 +80,7 @@ To update Playwright golden 1920×1080 snapshots after intentional visual change
 
 ## Roadmap
 
-See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–5 complete; Phase 6 strict ECP wire-format parity next before `v0.1.0`).
+See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–6 complete; preparing `v0.1.0` public launch).
 
 ## License
 

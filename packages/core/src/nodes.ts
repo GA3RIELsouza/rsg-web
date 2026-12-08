@@ -68,6 +68,7 @@ export interface HostNode {
   isMetadata: boolean;
   element: HTMLElement | null;
   props: Record<string, HostPropValue>;
+  runtimeFields?: Record<string, HostPropValue>;
   parent: HostNode | null;
   children: HostNode[];
   focused: boolean;

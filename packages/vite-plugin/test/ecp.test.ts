@@ -164,9 +164,97 @@ function connectMockBrowserTab(
   };
 }
 
-function createSampleHostAndStage(): { host: EcpHostLike; stage: EcpStageLike } {
+function createSampleHostAndStage(options: { withPlayingVideo?: boolean } = {}): {
+  host: EcpHostLike;
+  stage: EcpStageLike;
+} {
   const stageEl = document.createElement("div");
   stageEl.style.backgroundColor = "#0f1117";
+  const children: EcpHostLike["rootNode"]["children"] = [
+    {
+      tag: "rectangle",
+      props: {
+        id: "hero-btn",
+        translation: [100, 200],
+        width: 300,
+        height: 80,
+        color: "0x2563EBFF",
+      },
+      focused: true,
+      children: [
+        {
+          tag: "effect",
+          isMetadata: true,
+          props: { borderRadius: 12 },
+          children: [],
+        },
+      ],
+    },
+    {
+      tag: "label",
+      props: {
+        id: "hero-label",
+        translation: [120, 220],
+        width: 260,
+        height: 40,
+        text: "Start Preview & Go",
+        color: "0xFFFFFFFF",
+        visible: true,
+      },
+      focused: false,
+      children: [
+        {
+          tag: "font",
+          isMetadata: true,
+          props: { size: 28 },
+          children: [],
+        },
+      ],
+    },
+    {
+      tag: "poster",
+      props: {
+        id: "hero-poster",
+        translation: [420, 200],
+        width: 120,
+        height: 80,
+        uri: "pkg:/images/logo.png",
+      },
+      runtimeFields: {
+        loadStatus: "ready",
+        bitmapWidth: 120,
+        bitmapHeight: 80,
+      },
+      focused: false,
+      children: [],
+    },
+    {
+      tag: "group",
+      props: { id: "hidden-panel", visible: false },
+      focused: false,
+      children: [],
+    },
+  ];
+
+  if (options.withPlayingVideo) {
+    children.push({
+      tag: "video",
+      props: {
+        id: "main-player",
+        width: 1920,
+        height: 1080,
+        control: "play",
+      },
+      runtimeFields: {
+        state: "playing",
+        position: 12.5,
+        duration: 120,
+      },
+      focused: false,
+      children: [],
+    });
+  }
+
   const host: EcpHostLike = {
     rootNode: {
       tag: "anchor",
@@ -177,39 +265,7 @@ function createSampleHostAndStage(): { host: EcpHostLike; stage: EcpStageLike } 
           tag: "group",
           props: { id: "home-scene", translation: [0, 0] },
           focused: false,
-          children: [
-            {
-              tag: "rectangle",
-              props: {
-                id: "hero-btn",
-                translation: [100, 200],
-                width: 300,
-                height: 80,
-                color: "0x2563EBFF",
-              },
-              focused: true,
-              children: [],
-            },
-            {
-              tag: "label",
-              props: {
-                id: "hero-label",
-                translation: [120, 220],
-                width: 260,
-                height: 40,
-                text: "Start Preview & Go",
-                visible: true,
-              },
-              focused: false,
-              children: [],
-            },
-            {
-              tag: "group",
-              props: { id: "hidden-panel", visible: false },
-              focused: false,
-              children: [],
-            },
-          ],
+          children,
         },
       ],
     },
@@ -277,11 +333,11 @@ describe("@rsg-web/vite-plugin localhost ECP bridge", () => {
     middleware.close();
   });
 
-  it("maps standard ECP key names and Lit_<char> keys to @roku-sdk/interfaces RemoteKeyName", () => {
+  it("maps standard ECP key names and Lit_<char> keys case-insensitively", () => {
     expect(mapEcpKeyToRemoteKey("Up")).toBe("up");
-    expect(mapEcpKeyToRemoteKey("Down")).toBe("down");
+    expect(mapEcpKeyToRemoteKey("down")).toBe("down");
     expect(mapEcpKeyToRemoteKey("Left")).toBe("left");
-    expect(mapEcpKeyToRemoteKey("Right")).toBe("right");
+    expect(mapEcpKeyToRemoteKey("right")).toBe("right");
     expect(mapEcpKeyToRemoteKey("Select")).toBe("OK");
     expect(mapEcpKeyToRemoteKey("Back")).toBe("back");
     expect(mapEcpKeyToRemoteKey("Home")).toBe("home");
@@ -291,6 +347,8 @@ describe("@rsg-web/vite-plugin localhost ECP bridge", () => {
     expect(mapEcpKeyToRemoteKey("Fwd")).toBe("fastforward");
     expect(mapEcpKeyToRemoteKey("InstantReplay")).toBe("replay");
     expect(mapEcpKeyToRemoteKey("Backspace")).toBe("backspace");
+    expect(mapEcpKeyToRemoteKey("Search")).toBe("search");
+    expect(mapEcpKeyToRemoteKey("Enter")).toBe("enter");
     expect(mapEcpKeyToRemoteKey("Lit_a")).toBe("Lit_a");
     expect(mapEcpKeyToRemoteKey("Lit_%20")).toBe("Lit_ ");
     expect(mapEcpKeyToRemoteKey("Lit_-")).toBe("Lit_-");
@@ -298,22 +356,52 @@ describe("@rsg-web/vite-plugin localhost ECP bridge", () => {
     expect(mapEcpKeyToRemoteKey("UnknownButton")).toBeNull();
   });
 
-  it("returns 503 when no preview browser tab is connected and 400 on unknown keys", async () => {
+  it("matches strict ECP error semantics: 400 empty body on invalid keys, 404 empty body on unknown /query/* & wrong methods, 503 when disconnected", async () => {
     const middleware = createEcpMiddleware();
 
-    const badKeyRes = createMockRes();
-    middleware(createMockReq("/keypress/NotARealKey", { method: "POST" }), badKeyRes.raw, vi.fn());
-    await badKeyRes.done;
-    expect(badKeyRes.statusCode).toBe(400);
+    for (const invalidKeyUrl of ["/keypress/NotARealKey", "/keypress/Lit_", "/keypress/"]) {
+      const res = createMockRes();
+      middleware(createMockReq(invalidKeyUrl, { method: "POST" }), res.raw, vi.fn());
+      await res.done;
+      expect(res.statusCode).toBe(400);
+      expect(res.body.length).toBe(0);
+      expect(res.headers["content-type"]).toBeUndefined();
+    }
+
+    // Unknown /query/* routes and strict-mode non-standard routes return 404 empty body without calling next().
+    for (const [method, url] of [
+      ["GET", "/query/nonexistent"],
+      ["GET", "/query/scenegraph"],
+      ["GET", "/query/screenshot"],
+      ["GET", "/screenshot"],
+      ["POST", "/screenshot"],
+      ["POST", "/query/device-info"],
+      ["GET", "/keypress/Right"],
+      ["GET", "/keydown/Right"],
+      ["GET", "/keyup/Right"],
+      ["GET", "/launch/dev"],
+      ["GET", "/input"],
+    ] as const) {
+      const res = createMockRes();
+      const next = vi.fn();
+      middleware(createMockReq(url, { method }), res.raw, next);
+      await res.done;
+      expect(res.statusCode).toBe(404);
+      expect(res.body.length).toBe(0);
+      expect(res.headers["content-type"]).toBeUndefined();
+      expect(next).not.toHaveBeenCalled();
+    }
 
     for (const [method, url] of [
       ["POST", "/keypress/Select"],
       ["POST", "/launch/dev?contentId=1"],
+      ["POST", "/input?contentId=1"],
       ["GET", "/query/device-info"],
+      ["GET", "/query/apps"],
       ["GET", "/query/active-app"],
-      ["GET", "/query/scenegraph"],
-      ["GET", "/query/screenshot"],
-      ["POST", "/screenshot"],
+      ["GET", "/query/app-ui"],
+      ["GET", "/query/sgnodes/all"],
+      ["GET", "/query/media-player"],
     ] as const) {
       const res = createMockRes();
       middleware(createMockReq(url, { method }), res.raw, vi.fn());
@@ -324,11 +412,12 @@ describe("@rsg-web/vite-plugin localhost ECP bridge", () => {
     middleware.close();
   });
 
-  it("relays keypress/keydown/keyup, launch params, XML/JSON queries, and screenshots through a connected browser tab", async () => {
+  it("matches strict ECP wire format for queries, app-ui, sgnodes, media-player, input, launch, icons, and ignores Accept: application/json by default", async () => {
     const middleware = createEcpMiddleware();
     const { host, stage } = createSampleHostAndStage();
     const dispatchedKeys: Array<{ key: string; press: boolean }> = [];
     const launches: Array<{ appId: string; params: Record<string, string> }> = [];
+    const inputs: Array<Record<string, string>> = [];
 
     const tab = connectMockBrowserTab(middleware, {
       host,
@@ -342,14 +431,19 @@ describe("@rsg-web/vite-plugin localhost ECP bridge", () => {
       onLaunch: (params, appId) => {
         launches.push({ appId, params });
       },
+      onInput: (params) => {
+        inputs.push(params);
+      },
       getDeviceInfo: () => ({
         model: "RSG-WEB-FHD",
+        modelType: "STB",
         videoMode: "1080p",
         graphicsPlatform: "opengl",
         currentLocale: "en_US",
         userCountryCode: "US",
         timezone: "UTC",
         channelClientId: "00000000-0000-4000-8000-000000000001",
+        rida: "00000000-0000-4000-8000-000000000000",
         osVersion: { major: "16", minor: "0", revision: "0", build: "0000" },
       }),
       getAppInfo: () => ({
@@ -361,15 +455,23 @@ describe("@rsg-web/vite-plugin localhost ECP bridge", () => {
 
     expect(middleware.getConnectedClientCount()).toBe(1);
 
-    // keypress/Select dispatches press=true then press=false with "OK".
+    // Control actions return 200 empty body even when Accept: application/json is sent.
     const selectRes = createMockRes();
-    middleware(createMockReq("/keypress/Select", { method: "POST" }), selectRes.raw, vi.fn());
+    middleware(
+      createMockReq("/keypress/Select", {
+        method: "POST",
+        headers: { accept: "application/json" },
+      }),
+      selectRes.raw,
+      vi.fn()
+    );
     await selectRes.done;
     expect(selectRes.statusCode).toBe(200);
+    expect(selectRes.body.length).toBe(0);
+    expect(selectRes.headers["content-type"]).toBeUndefined();
 
-    // keydown/Right + keyup/Right + keypress/Lit_%20.
     const downRes = createMockRes();
-    middleware(createMockReq("/keydown/Right", { method: "POST" }), downRes.raw, vi.fn());
+    middleware(createMockReq("/keydown/right", { method: "POST" }), downRes.raw, vi.fn());
     await downRes.done;
     expect(downRes.statusCode).toBe(200);
 
@@ -392,7 +494,7 @@ describe("@rsg-web/vite-plugin localhost ECP bridge", () => {
       { key: "Lit_ ", press: false },
     ]);
 
-    // POST /launch/dev relays query params.
+    // POST /launch/dev relays params with 200 empty body; POST /launch/999999 returns 404 empty body.
     const launchRes = createMockRes();
     middleware(
       createMockReq("/launch/dev?contentId=ep-42&mediaType=episode", { method: "POST" }),
@@ -401,105 +503,328 @@ describe("@rsg-web/vite-plugin localhost ECP bridge", () => {
     );
     await launchRes.done;
     expect(launchRes.statusCode).toBe(200);
+    expect(launchRes.body.length).toBe(0);
     expect(launches).toEqual([
       { appId: "dev", params: { contentId: "ep-42", mediaType: "episode" } },
     ]);
 
-    // GET /query/device-info returns clean-room XML by default and JSON with Accept header.
-    const devXmlRes = createMockRes();
-    middleware(createMockReq("/query/device-info"), devXmlRes.raw, vi.fn());
-    await devXmlRes.done;
-    expect(devXmlRes.statusCode).toBe(200);
-    expect(devXmlRes.headers["content-type"]).toContain("application/xml");
-    const devXml = devXmlRes.body.toString("utf8");
-    expect(devXml).toContain("<model-name>rsg-web-preview</model-name>");
-    expect(devXml).toContain("<friendly-device-name>rsg-web Preview</friendly-device-name>");
-    expect(devXml).toContain("<software-version>16.0</software-version>");
-    expect(devXml).toContain("<display-width>1920</display-width>");
+    const badLaunchRes = createMockRes();
+    middleware(createMockReq("/launch/999999", { method: "POST" }), badLaunchRes.raw, vi.fn());
+    await badLaunchRes.done;
+    expect(badLaunchRes.statusCode).toBe(404);
+    expect(badLaunchRes.body.length).toBe(0);
 
-    const devJsonRes = createMockRes();
+    // POST /input delivers params without relaunching.
+    const inputRes = createMockRes();
     middleware(
-      createMockReq("/query/device-info", { headers: { accept: "application/json" } }),
-      devJsonRes.raw,
+      createMockReq("/input?contentId=ch-7&mediaType=live", { method: "POST" }),
+      inputRes.raw,
       vi.fn()
     );
+    await inputRes.done;
+    expect(inputRes.statusCode).toBe(200);
+    expect(inputRes.body.length).toBe(0);
+    expect(inputs).toEqual([{ contentId: "ch-7", mediaType: "live" }]);
+
+    // GET /query/device-info ignores Accept: application/json and returns full clean-room XML.
+    const devXmlRes = createMockRes();
+    middleware(
+      createMockReq("/query/device-info", { headers: { accept: "application/json" } }),
+      devXmlRes.raw,
+      vi.fn()
+    );
+    await devXmlRes.done;
+    expect(devXmlRes.statusCode).toBe(200);
+    expect(devXmlRes.headers["content-type"]).toBe('text/xml; charset="utf-8"');
+    expect(devXmlRes.headers["cache-control"]).toBe("no-cache");
+    const devXml = devXmlRes.body.toString("utf8");
+    expect(devXml.startsWith('<?xml version="1.0" encoding="UTF-8" ?>\n<device-info>\n')).toBe(true);
+    expect(devXml).toContain("<vendor-name>rsg-web</vendor-name>");
+    expect(devXml).toContain("<model-name>rsg-web-preview</model-name>");
+    expect(devXml).toContain("<serial-number>RSGWEB000000</serial-number>");
+    expect(devXml).toContain("<is-tv>false</is-tv>");
+    expect(devXml).toContain("<is-stick>false</is-stick>");
+    expect(devXml).toContain("<ui-resolution>1080p</ui-resolution>");
+    expect(devXml).toContain("<power-mode>PowerOn</power-mode>");
+    expect(devXml).toContain("<supports-ethernet>true</supports-ethernet>");
+    expect(devXml).toContain("<developer-enabled>true</developer-enabled>");
+    expect(devXml).toContain("<software-version>16.0.0</software-version>");
+    expect(devXml).toContain("<software-build>0000</software-build>");
+    expect(devXml).toContain("<language>en</language>");
+    expect(devXml).toContain("<locale>en_US</locale>");
+    expect(devXml).toContain("<country>US</country>");
+    expect(devXml).toContain("<time-zone>UTC</time-zone>");
+    expect(devXml).toContain("<keyed-developer-id />");
+
+    // Explicit ?format=json still returns JSON for local dev tooling.
+    const devJsonRes = createMockRes();
+    middleware(createMockReq("/query/device-info?format=json"), devJsonRes.raw, vi.fn());
     await devJsonRes.done;
     expect(devJsonRes.statusCode).toBe(200);
     expect(devJsonRes.headers["content-type"]).toContain("application/json");
     const devJson = JSON.parse(devJsonRes.body.toString("utf8"));
     expect(devJson.modelName).toBe("rsg-web-preview");
-    expect(devJson.videoMode).toBe("1080p");
+    expect(devJson.uiResolution).toBe("1080p");
 
-    // GET /query/active-app returns XML with id="dev".
-    const appXmlRes = createMockRes();
-    middleware(createMockReq("/query/active-app"), appXmlRes.raw, vi.fn());
-    await appXmlRes.done;
-    expect(appXmlRes.statusCode).toBe(200);
-    const appXml = appXmlRes.body.toString("utf8");
-    expect(appXml).toContain('<app id="dev" type="appl" version="1.2.3">Sample Preview App</app>');
+    // GET /query/apps and GET /query/active-app (with ui-location="dev").
+    const appsRes = createMockRes();
+    middleware(createMockReq("/query/apps"), appsRes.raw, vi.fn());
+    await appsRes.done;
+    expect(appsRes.statusCode).toBe(200);
+    expect(appsRes.headers["content-type"]).toBe('text/xml; charset="utf-8"');
+    expect(appsRes.body.toString("utf8")).toContain(
+      '<app id="dev" type="appl" version="1.2.3">Sample Preview App</app>'
+    );
 
-    // GET /query/scenegraph returns XML and JSON tree representations.
+    const activeAppRes = createMockRes();
+    middleware(createMockReq("/query/active-app"), activeAppRes.raw, vi.fn());
+    await activeAppRes.done;
+    expect(activeAppRes.statusCode).toBe(200);
+    expect(activeAppRes.headers["content-type"]).toBe('text/xml; charset="utf-8"');
+    expect(activeAppRes.body.toString("utf8")).toContain(
+      '<app id="dev" type="appl" version="1.2.3" ui-location="dev">Sample Preview App</app>'
+    );
+
+    // GET /query/icon/dev returns valid PNG bytes; unknown app returns 404 empty body.
+    const iconRes = createMockRes();
+    middleware(createMockReq("/query/icon/dev"), iconRes.raw, vi.fn());
+    await iconRes.done;
+    expect(iconRes.statusCode).toBe(200);
+    expect(iconRes.headers["content-type"]).toBe("image/png");
+    expect(Array.from(iconRes.body.subarray(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+    const badIconRes = createMockRes();
+    middleware(createMockReq("/query/icon/999999"), badIconRes.raw, vi.fn());
+    await badIconRes.done;
+    expect(badIconRes.statusCode).toBe(404);
+    expect(badIconRes.body.length).toBe(0);
+
+    // GET /query/app-ui serializes PascalCase SceneGraph tags, brace bounds/translation, color, uri, loadStatus, and omits metadata nodes.
+    const appUiRes = createMockRes();
+    middleware(createMockReq("/query/app-ui"), appUiRes.raw, vi.fn());
+    await appUiRes.done;
+    expect(appUiRes.statusCode).toBe(200);
+    expect(appUiRes.headers["content-type"]).toBe('text/xml; charset="utf-8"');
+    const appUiXml = appUiRes.body.toString("utf8");
+    expect(appUiXml).toContain("<app-ui>");
+    expect(appUiXml).toContain("<status>OK</status>");
+    expect(appUiXml).toContain('<plugin id="dev" name="Sample Preview App" />');
+    expect(appUiXml).toContain('<screen type="SGScreen" focused="true">');
+    expect(appUiXml).toContain(
+      '<Scene children="1" extends="Scene" focused="true" focusable="true" rcid="0" bounds="{0, 0, 1920, 1080}">'
+    );
+    expect(appUiXml).toContain(
+      '<Rectangle name="hero-btn" focused="true" focusable="true" rcid="0" translation="{100, 200}" bounds="{100, 200, 300, 80}" color="#2563ebff" index="0" />'
+    );
+    expect(appUiXml).toContain('text="Start Preview &amp; Go"');
+    expect(appUiXml).toContain('uri="pkg:/images/logo.png" loadStatus="3"');
+    expect(appUiXml).toContain('<RenderableNode name="hidden-panel" rcid="0" visible="false" index="0" />');
+    expect(appUiXml).not.toContain("<Effect ");
+    expect(appUiXml).not.toContain("<Font ");
+
+    // GET /query/sgnodes/all includes metadata nodes and _sn/_psn attributes.
+    const sgAllRes = createMockRes();
+    middleware(createMockReq("/query/sgnodes/all"), sgAllRes.raw, vi.fn());
+    await sgAllRes.done;
+    expect(sgAllRes.statusCode).toBe(200);
+    const sgAllXml = sgAllRes.body.toString("utf8");
+    expect(sgAllXml).toContain("<All_Nodes node-count=");
+    expect(sgAllXml).toContain("<Default focused=\"false\"");
+    expect(sgAllXml).toContain("<Effect ");
+    expect(sgAllXml).toContain("<Font ");
+    expect(sgAllXml).toContain('_sn="1"');
+    expect(sgAllXml).toContain('_psn="1"');
+
+    // GET /query/sgnodes/roots
+    const sgRootsRes = createMockRes();
+    middleware(createMockReq("/query/sgnodes/roots"), sgRootsRes.raw, vi.fn());
+    await sgRootsRes.done;
+    expect(sgRootsRes.statusCode).toBe(200);
+    expect(sgRootsRes.body.toString("utf8")).toContain('<Root_Nodes node-count="2">');
+
+    // GET /query/sgnodes/nodes (missing node-id -> 202 FAILED; existing node-id -> 200 match)
+    const sgNodesMissingRes = createMockRes();
+    middleware(createMockReq("/query/sgnodes/nodes"), sgNodesMissingRes.raw, vi.fn());
+    await sgNodesMissingRes.done;
+    expect(sgNodesMissingRes.statusCode).toBe(202);
+    expect(sgNodesMissingRes.body.toString("utf8")).toContain("<error>node-id required</error>");
+
+    const sgNodesFoundRes = createMockRes();
+    middleware(createMockReq("/query/sgnodes/nodes?node-id=hero-btn"), sgNodesFoundRes.raw, vi.fn());
+    await sgNodesFoundRes.done;
+    expect(sgNodesFoundRes.statusCode).toBe(200);
+    const sgNodesFoundXml = sgNodesFoundRes.body.toString("utf8");
+    expect(sgNodesFoundXml).toContain('<Nodes_Nodes node-id="hero-btn" node-count="2">');
+    expect(sgNodesFoundXml).toContain('name="hero-btn"');
+
+    // GET /query/media-player (idle)
+    const mediaIdleRes = createMockRes();
+    middleware(createMockReq("/query/media-player"), mediaIdleRes.raw, vi.fn());
+    await mediaIdleRes.done;
+    expect(mediaIdleRes.statusCode).toBe(200);
+    expect(mediaIdleRes.body.toString("utf8")).toContain('<player state="close" error="false">');
+
+    // Telemetry endpoints match exact XML schemas.
+    const chanperfRes = createMockRes();
+    middleware(createMockReq("/query/chanperf"), chanperfRes.raw, vi.fn());
+    await chanperfRes.done;
+    expect(chanperfRes.statusCode).toBe(200);
+    expect(chanperfRes.body.toString("utf8")).toContain("<chanperf>");
+    expect(chanperfRes.body.toString("utf8")).toContain("<id>dev</id>");
+
+    const bitmapsRes = createMockRes();
+    middleware(createMockReq("/query/r2d2-bitmaps"), bitmapsRes.raw, vi.fn());
+    await bitmapsRes.done;
+    expect(bitmapsRes.statusCode).toBe(200);
+    const bitmapsXml = bitmapsRes.body.toString("utf8");
+    expect(bitmapsXml).toContain("<r2d2-bitmaps>");
+    expect(bitmapsXml).toContain("<name>pkg:/images/logo.png</name>");
+    expect(bitmapsXml).toContain("<width>120</width>");
+
+    const tvChRes = createMockRes();
+    middleware(createMockReq("/query/tv-channels"), tvChRes.raw, vi.fn());
+    await tvChRes.done;
+    expect(tvChRes.statusCode).toBe(200);
+    expect(tvChRes.body.toString("utf8")).toBe('<?xml version="1.0" encoding="UTF-8" ?>\n<tv-channels />\n');
+
+    const tvActRes = createMockRes();
+    middleware(createMockReq("/query/tv-active-channel"), tvActRes.raw, vi.fn());
+    await tvActRes.done;
+    expect(tvActRes.statusCode).toBe(200);
+    expect(tvActRes.body.toString("utf8")).toBe(
+      '<?xml version="1.0" encoding="UTF-8" ?>\n<tv-channel>\n\t<channel />\n</tv-channel>\n'
+    );
+
+    const beaconsRes = createMockRes();
+    middleware(createMockReq("/query/fwbeacons"), beaconsRes.raw, vi.fn());
+    await beaconsRes.done;
+    expect(beaconsRes.statusCode).toBe(200);
+    expect(beaconsRes.body.toString("utf8")).toContain("<tracking-enabled>false</tracking-enabled>");
+
+    const fpsRes = createMockRes();
+    middleware(createMockReq("/query/graphics-frame-rate"), fpsRes.raw, vi.fn());
+    await fpsRes.done;
+    expect(fpsRes.statusCode).toBe(200);
+    expect(fpsRes.body.toString("utf8")).toContain("<fps>60.000000</fps>");
+
+    const regRes = createMockRes();
+    middleware(createMockReq("/query/registry/dev"), regRes.raw, vi.fn());
+    await regRes.done;
+    expect(regRes.statusCode).toBe(202);
+    expect(regRes.body.toString("utf8")).toContain("<error>Device not keyed</error>");
+
+    const badRegRes = createMockRes();
+    middleware(createMockReq("/query/registry/999999"), badRegRes.raw, vi.fn());
+    await badRegRes.done;
+    expect(badRegRes.statusCode).toBe(404);
+    expect(badRegRes.body.length).toBe(0);
+
+    tab.disconnect();
+    expect(middleware.getConnectedClientCount()).toBe(0);
+
+    // Reconnect with active <video> node -> GET /query/media-player reports live playback state.
+    const videoScene = createSampleHostAndStage({ withPlayingVideo: true });
+    const videoTab = connectMockBrowserTab(middleware, {
+      host: videoScene.host,
+      stage: videoScene.stage,
+    });
+    const mediaPlayRes = createMockRes();
+    middleware(createMockReq("/query/media-player"), mediaPlayRes.raw, vi.fn());
+    await mediaPlayRes.done;
+    const mediaPlayXml = mediaPlayRes.body.toString("utf8");
+    expect(mediaPlayXml).toContain('<player state="play" error="false">');
+    expect(mediaPlayXml).toContain("<position>12500 ms</position>");
+    expect(mediaPlayXml).toContain("<duration>120000 ms</duration>");
+    videoTab.disconnect();
+
+    middleware.close();
+  });
+
+  it("supports hardware-compatible /plugin_inspect + /pkgs/dev.jpg screenshots, /__rsg_ecp/screenshot, and opt-in devExtensions", async () => {
+    const { host, stage } = createSampleHostAndStage();
+    const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+    const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+
+    // 1. Default strict mode still supports /plugin_inspect -> /pkgs/dev.jpg and /__rsg_ecp/screenshot.
+    const strictMiddleware = createEcpMiddleware();
+    const strictTab = connectMockBrowserTab(strictMiddleware, {
+      host,
+      stage,
+      captureScreenshot: (format) =>
+        format === "jpeg"
+          ? { contentType: "image/jpeg", data: fakeJpeg }
+          : { contentType: "image/png", data: fakePng },
+    });
+
+    const inspectRes = createMockRes();
+    strictMiddleware(
+      createMockReq("/plugin_inspect", { method: "POST", body: "mysubmit=Screenshot" }),
+      inspectRes.raw,
+      vi.fn()
+    );
+    await inspectRes.done;
+    expect(inspectRes.statusCode).toBe(200);
+    expect(inspectRes.body.toString("utf8")).toContain('src="pkgs/dev.jpg"');
+
+    const jpgRes = createMockRes();
+    strictMiddleware(createMockReq("/pkgs/dev.jpg"), jpgRes.raw, vi.fn());
+    await jpgRes.done;
+    expect(jpgRes.statusCode).toBe(200);
+    expect(jpgRes.headers["content-type"]).toBe("image/jpeg");
+    expect(Array.from(jpgRes.body)).toEqual([0xff, 0xd8, 0xff, 0xe0]);
+
+    const relayShotRes = createMockRes();
+    strictMiddleware(
+      createMockReq(`${DEFAULT_ECP_RELAY_PATH}/screenshot?format=png`),
+      relayShotRes.raw,
+      vi.fn()
+    );
+    await relayShotRes.done;
+    expect(relayShotRes.statusCode).toBe(200);
+    expect(relayShotRes.headers["content-type"]).toBe("image/png");
+    expect(Array.from(relayShotRes.body)).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+    strictTab.disconnect();
+    strictMiddleware.close();
+
+    // 2. Opt-in devExtensions enables /query/scenegraph, /query/screenshot, POST /screenshot, and Accept: application/json.
+    const devMiddleware = createEcpMiddleware({ devExtensions: true });
+    const devTab = connectMockBrowserTab(devMiddleware, {
+      host,
+      stage,
+      svgScreenshotFallback: true,
+    });
+
     const sgXmlRes = createMockRes();
-    middleware(createMockReq("/query/scenegraph"), sgXmlRes.raw, vi.fn());
+    devMiddleware(createMockReq("/query/scenegraph"), sgXmlRes.raw, vi.fn());
     await sgXmlRes.done;
     expect(sgXmlRes.statusCode).toBe(200);
-    const sgXml = sgXmlRes.body.toString("utf8");
-    expect(sgXml).toContain('<rectangle id="hero-btn" focused="true" visible="true" translation="[100,200]" width="300" height="80" />');
-    expect(sgXml).toContain('text="Start Preview &amp; Go"');
+    expect(sgXmlRes.headers["content-type"]).toBe('text/xml; charset="utf-8"');
+    expect(sgXmlRes.body.toString("utf8")).toContain(
+      '<rectangle id="hero-btn" focused="true" visible="true" translation="[100,200]" width="300" height="80">'
+    );
 
     const sgJsonRes = createMockRes();
-    middleware(
+    devMiddleware(
       createMockReq("/query/scenegraph", { headers: { accept: "application/json" } }),
       sgJsonRes.raw,
       vi.fn()
     );
     await sgJsonRes.done;
+    expect(sgJsonRes.headers["content-type"]).toContain("application/json");
     const sgJson = JSON.parse(sgJsonRes.body.toString("utf8"));
     expect(sgJson.tag).toBe("anchor");
     expect(sgJson.children[0].id).toBe("home-scene");
-    expect(sgJson.children[0].children[0].focused).toBe(true);
-    expect(sgJson.children[0].children[2].visible).toBe(false);
 
-    // Screenshot without capture handler returns 501.
-    const noShotRes = createMockRes();
-    middleware(createMockReq("/query/screenshot"), noShotRes.raw, vi.fn());
-    await noShotRes.done;
-    expect(noShotRes.statusCode).toBe(501);
-
-    tab.disconnect();
-    expect(middleware.getConnectedClientCount()).toBe(0);
-
-    // Reconnect with SVG fallback enabled -> GET /query/screenshot returns image/svg+xml.
-    const svgTab = connectMockBrowserTab(middleware, {
-      host,
-      stage,
-      svgScreenshotFallback: true,
-    });
     const svgRes = createMockRes();
-    middleware(createMockReq("/query/screenshot"), svgRes.raw, vi.fn());
+    devMiddleware(createMockReq("/query/screenshot"), svgRes.raw, vi.fn());
     await svgRes.done;
     expect(svgRes.statusCode).toBe(200);
     expect(svgRes.headers["content-type"]).toContain("image/svg+xml");
-    expect(svgRes.body.toString("utf8")).toContain("<svg ");
     expect(svgRes.body.toString("utf8")).toContain("Start Preview &amp; Go");
-    svgTab.disconnect();
 
-    // Reconnect with custom captureScreenshot handler -> POST /screenshot returns custom PNG bytes.
-    const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-    const customTab = connectMockBrowserTab(middleware, {
-      host,
-      stage,
-      captureScreenshot: () => ({ contentType: "image/png", data: fakePng }),
-    });
-    const pngRes = createMockRes();
-    middleware(createMockReq("/screenshot", { method: "POST" }), pngRes.raw, vi.fn());
-    await pngRes.done;
-    expect(pngRes.statusCode).toBe(200);
-    expect(pngRes.headers["content-type"]).toBe("image/png");
-    expect(Array.from(pngRes.body)).toEqual([0x89, 0x50, 0x4e, 0x47]);
-    customTab.disconnect();
-
-    middleware.close();
+    devTab.disconnect();
+    devMiddleware.close();
   });
 
   it("registers ECP middleware via configureServer only when ecp option is enabled", () => {

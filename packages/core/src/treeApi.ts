@@ -155,6 +155,13 @@ export function createDomTreeHost(
   };
 
   const dispatchFieldChange = (nodeRef: TmNodeRef, fieldName: string, value: unknown): boolean => {
+    const node = nodes.get(nodeRef);
+    if (node) {
+      if (!node.runtimeFields) {
+        node.runtimeFields = {};
+      }
+      node.runtimeFields[fieldName] = value;
+    }
     if (!fieldChangeHandler) {
       return false;
     }

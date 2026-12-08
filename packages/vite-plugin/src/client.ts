@@ -1,6 +1,10 @@
 export const DEFAULT_CORS_PROXY_PATH = "/__rsg_proxy";
 export const DEFAULT_ECP_RELAY_PATH = "/__rsg_ecp";
 
+// Valid clean-room 1x1 dark-indigo (#1e293b) PNG used as default `/query/icon/dev`.
+const DEFAULT_APP_ICON_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
 export interface CorsProxyFetchOptions {
   /** Dev-server proxy route prefix (default: "/__rsg_proxy"). */
   proxyPath?: string;
@@ -99,6 +103,7 @@ export interface EcpHostNodeLike {
   tag: string;
   isMetadata?: boolean;
   props: Record<string, unknown>;
+  runtimeFields?: Record<string, unknown>;
   children: EcpHostNodeLike[];
   focused?: boolean;
   layoutTranslation?: [number, number] | null;
@@ -133,13 +138,25 @@ export interface EcpFocusBridgeLike {
 
 export interface EcpSerializedNode {
   tag: string;
+  sgClass: string;
+  isMetadata?: boolean;
   id?: string;
   focused: boolean;
+  focusable?: boolean;
   visible: boolean;
+  opacity?: number;
   translation?: [number, number];
+  bounds?: [number, number, number, number];
+  clippingRect?: [number, number, number, number];
   width?: number;
   height?: number;
+  color?: string;
   text?: string;
+  uri?: string;
+  loadStatus?: number;
+  bitmapWidth?: number;
+  bitmapHeight?: number;
+  extends?: string;
   children: EcpSerializedNode[];
 }
 
@@ -147,24 +164,77 @@ export interface EcpDeviceInfoSnapshot {
   udn: string;
   serialNumber: string;
   deviceId: string;
+  advertisingId: string;
+  userProfileType: string;
   vendorName: string;
   modelName: string;
   modelNumber: string;
   modelRegion: string;
+  isTv: boolean;
+  isStick: boolean;
+  screenSize: number;
+  uiResolution: string;
+  supportsEthernet: boolean;
+  wifiMac: string;
+  wifiDriver: string;
+  hasWifi5GSupport: boolean;
+  ethernetMac: string;
+  networkType: string;
+  networkName: string;
   friendlyDeviceName: string;
   friendlyModelName: string;
+  defaultDeviceName: string;
   userDeviceName: string;
+  userDeviceLocation: string;
+  buildNumber: string;
   softwareVersion: string;
   softwareBuild: string;
-  uiResolution: string;
+  lightningBaseBuildNumber: string;
+  uiBuildNumber: string;
+  uiSoftwareVersion: string;
+  uiSoftwareBuild: string;
+  secureDevice: boolean;
+  ecpSettingMode: string;
+  ecpTlsEnabled: boolean;
+  language: string;
+  country: string;
+  locale: string;
+  closedCaptionMode: string;
+  timeZoneAuto: boolean;
+  timezone: string;
+  timeZoneName: string;
+  timeZoneTz: string;
+  timeZoneOffset: number;
+  clockFormat: string;
+  uptime: number;
+  powerMode: string;
+  supportsSuspend: boolean;
+  supportsFindRemote: boolean;
+  supportsAudioGuide: boolean;
+  supportsRva: boolean;
+  hasHandsFreeVoiceRemote: boolean;
+  developerEnabled: boolean;
+  keyedDeveloperId: string;
+  deviceAutomationBridgeEnabled: boolean;
+  searchEnabled: boolean;
+  searchChannelsEnabled: boolean;
+  voiceSearchEnabled: boolean;
+  supportsPrivateListening: boolean;
+  privateListeningBlocked: boolean;
+  supportsWarmStandby: boolean;
+  headphonesConnected: boolean;
+  supportsAudioSettings: boolean;
+  supportsEcsTextedit: boolean;
+  supportsEcsMicrophone: boolean;
+  supportsWakeOnWlan: boolean;
+  supportsAirplay: boolean;
+  hasMobileScreensaver: boolean;
+  supportUrl: string;
+  supportsTrc: boolean;
   videoMode: string;
   displayWidth: number;
   displayHeight: number;
   graphicsPlatform: string;
-  locale: string;
-  country: string;
-  timezone: string;
-  developerEnabled: boolean;
 }
 
 export interface EcpActiveAppSnapshot {
@@ -172,7 +242,59 @@ export interface EcpActiveAppSnapshot {
   type: string;
   version: string;
   title: string;
+  uiLocation: string;
 }
+
+export interface EcpAppUiSnapshot {
+  app: EcpActiveAppSnapshot;
+  stageWidth: number;
+  stageHeight: number;
+  focused: boolean;
+  root: EcpSerializedNode;
+}
+
+export interface EcpSgNodesSnapshot {
+  timestamp: number;
+  mode: "all" | "roots" | "nodes";
+  nodeId?: string;
+  app: EcpActiveAppSnapshot;
+  root: EcpSerializedNode;
+}
+
+export interface EcpMediaPlayerSnapshot {
+  state: "close" | "play" | "pause" | "buffer" | "stop" | "error";
+  error: boolean;
+  plugin: {
+    id: string;
+    name: string;
+    bandwidth: string;
+  };
+  format: {
+    audio: string;
+    video: string;
+    captions: string;
+    drm: string;
+  };
+  positionMs?: number;
+  durationMs?: number;
+  isLive?: boolean;
+}
+
+export interface EcpBitmapEntry {
+  width: number;
+  height: number;
+  bpp: number;
+  size: number;
+  name: string;
+}
+
+export interface EcpBitmapsSnapshot {
+  timestamp: number;
+  channelId: string;
+  bitmaps: EcpBitmapEntry[];
+}
+
+export type EcpScreenshotFormat = "svg" | "png" | "jpeg";
 
 export interface EcpScreenshotResult {
   contentType: string;
@@ -182,10 +304,18 @@ export interface EcpScreenshotResult {
 export type EcpRelayCommand =
   | { requestId: string; type: "keypress" | "keydown" | "keyup"; ecpKey: string; key: string }
   | { requestId: string; type: "launch"; appId: string; params: Record<string, string> }
+  | { requestId: string; type: "input"; params: Record<string, string> }
   | { requestId: string; type: "query-device-info" }
+  | { requestId: string; type: "query-apps" }
   | { requestId: string; type: "query-active-app" }
+  | { requestId: string; type: "query-app-ui" }
+  | { requestId: string; type: "query-sgnodes"; mode: "all" | "roots" | "nodes"; nodeId?: string }
   | { requestId: string; type: "query-scenegraph" }
-  | { requestId: string; type: "screenshot" };
+  | { requestId: string; type: "query-media-player" }
+  | { requestId: string; type: "query-bitmaps" }
+  | { requestId: string; type: "query-icon"; appId: string }
+  | { requestId: string; type: "query-registry"; appId: string }
+  | { requestId: string; type: "screenshot"; format?: EcpScreenshotFormat };
 
 export interface EcpRelayReply {
   requestId: string;
@@ -202,12 +332,20 @@ export interface EcpBridgeOptions {
   stage: EcpStageLike;
   focusBridge?: EcpFocusBridgeLike;
   onLaunch?: (params: Record<string, string>, appId: string) => void | Promise<void>;
-  captureScreenshot?: () =>
+  onInput?: (params: Record<string, string>) => void | Promise<void>;
+  captureScreenshot?: (
+    format?: EcpScreenshotFormat
+  ) =>
     | Promise<EcpScreenshotResult | null | undefined>
     | EcpScreenshotResult
     | null
     | undefined;
-  /** Enable clean-room SVG stage serialization when `captureScreenshot` is not provided. */
+  getAppIcon?: () =>
+    | Promise<EcpScreenshotResult | null | undefined>
+    | EcpScreenshotResult
+    | null
+    | undefined;
+  /** Enable clean-room SVG/Canvas stage serialization when `captureScreenshot` is not provided. */
   svgScreenshotFallback?: boolean;
   /** Dev-server relay path prefix (default: "/__rsg_ecp"). */
   relayPath?: string;
@@ -243,8 +381,108 @@ const ECP_KEY_MAP: Record<string, string> = {
   stop: "stop",
   channelup: "channelup",
   channeldown: "channeldown",
+  volumeup: "volumeup",
+  volumedown: "volumedown",
+  volumemute: "volumemute",
+  inputtuner: "inputtuner",
+  inputhdmi1: "inputhdmi1",
+  inputhdmi2: "inputhdmi2",
+  inputhdmi3: "inputhdmi3",
+  inputhdmi4: "inputhdmi4",
+  inputav1: "inputav1",
   exit: "exit",
 };
+
+const SG_CLASS_MAP: Record<string, string> = {
+  anchor: "Scene",
+  group: "RenderableNode",
+  rectangle: "Rectangle",
+  label: "Label",
+  simpleLabel: "SimpleLabel",
+  multiStyleLabel: "MultiStyleLabel",
+  scrollingLabel: "ScrollingLabel",
+  scrollableText: "ScrollableText",
+  poster: "Poster",
+  layoutGroup: "LayoutGroup",
+  maskGroup: "MaskGroup",
+  video: "Video",
+  audio: "Audio",
+  soundEffect: "SoundEffect",
+  busySpinner: "BusySpinner",
+  blendedBusySpinner: "BlendedBusySpinner",
+  boundingTracker: "BoundingTracker",
+  "bounding-tracker": "BoundingTracker",
+  font: "Font",
+  effect: "Effect",
+  contentNode: "ContentNode",
+  animation: "Animation",
+  sequentialAnimation: "SequentialAnimation",
+  parallelAnimation: "ParallelAnimation",
+  floatFieldInterpolator: "FloatFieldInterpolator",
+  vector2dFieldInterpolator: "Vector2DFieldInterpolator",
+  colorFieldInterpolator: "ColorFieldInterpolator",
+  rsgPalette: "RSGPalette",
+  standardDialog: "StandardDialog",
+  standardDialogExt: "StandardDialogExt",
+  standardMessageDialogExt: "StandardMessageDialogExt",
+  standardKeyboardDialog: "StandardKeyboardDialog",
+  standardKeyboardDialogExt: "StandardKeyboardDialogExt",
+  standardPinPadDialogExt: "StandardPinPadDialogExt",
+  standardProgressDialogExt: "StandardProgressDialogExt",
+  "modal-dialog": "ModalDialog",
+  modal: "ModalDialog",
+};
+
+export function mapTagToSgClassName(tag: string): string {
+  const known = SG_CLASS_MAP[tag];
+  if (known) {
+    return known;
+  }
+  const parts = tag.split(/[-_\s]+/).filter(Boolean);
+  if (parts.length === 0) {
+    return "Node";
+  }
+  return parts.map((part) => part[0].toUpperCase() + part.slice(1)).join("");
+}
+
+export function normalizeRsgColorHex(value: unknown): string | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const unsigned = value >>> 0;
+    return `#${unsigned.toString(16).padStart(8, "0").toLowerCase()}`;
+  }
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  const match = trimmed.match(/^(?:0x|#)?([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$/);
+  if (!match) {
+    return undefined;
+  }
+  const rgb = match[1].toLowerCase();
+  const alpha = (match[2] ?? "ff").toLowerCase();
+  return `#${rgb}${alpha}`;
+}
+
+export function mapLoadStatusToCode(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3) {
+    return value;
+  }
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  switch (value.toLowerCase()) {
+    case "none":
+      return 0;
+    case "loading":
+      return 1;
+    case "failed":
+      return 2;
+    case "ready":
+      return 3;
+    default:
+      return undefined;
+  }
+}
 
 export function mapEcpKeyToRemoteKey(rawKey: string): string | null {
   if (!rawKey) {
@@ -286,40 +524,166 @@ function asTuple2(value: unknown): [number, number] | undefined {
   return undefined;
 }
 
-export function serializeHostTree(node: EcpHostNodeLike): EcpSerializedNode {
+function asTuple4(value: unknown): [number, number, number, number] | undefined {
+  if (
+    Array.isArray(value) &&
+    value.length >= 4 &&
+    typeof value[0] === "number" &&
+    typeof value[1] === "number" &&
+    typeof value[2] === "number" &&
+    typeof value[3] === "number"
+  ) {
+    return [value[0], value[1], value[2], value[3]];
+  }
+  return undefined;
+}
+
+function roundNum(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export function serializeHostTree(
+  node: EcpHostNodeLike,
+  stageSize?: { width?: number; height?: number }
+): EcpSerializedNode {
   const translation = node.layoutTranslation ?? asTuple2(node.props.translation);
   const explicitW = typeof node.props.width === "number" ? node.props.width : undefined;
   const explicitH = typeof node.props.height === "number" ? node.props.height : undefined;
+  const bitmapW =
+    typeof node.runtimeFields?.bitmapWidth === "number"
+      ? node.runtimeFields.bitmapWidth
+      : undefined;
+  const bitmapH =
+    typeof node.runtimeFields?.bitmapHeight === "number"
+      ? node.runtimeFields.bitmapHeight
+      : undefined;
   const width =
     explicitW && explicitW > 0
       ? explicitW
-      : node.layoutBounds?.width ?? node.measuredTextBounds?.width ?? explicitW;
+      : node.layoutBounds?.width ?? node.measuredTextBounds?.width ?? bitmapW ?? explicitW;
   const height =
     explicitH && explicitH > 0
       ? explicitH
-      : node.layoutBounds?.height ?? node.measuredTextBounds?.height ?? explicitH;
+      : node.layoutBounds?.height ?? node.measuredTextBounds?.height ?? bitmapH ?? explicitH;
+
+  const children = node.children.map((child) => serializeHostTree(child, stageSize));
+  const sgClass = mapTagToSgClassName(node.tag);
+  const visible = node.props.visible !== false;
 
   const out: EcpSerializedNode = {
     tag: node.tag,
+    sgClass,
     focused: Boolean(node.focused),
-    visible: node.props.visible !== false,
-    children: node.children.map(serializeHostTree),
+    visible,
+    children,
   };
+
+  if (node.isMetadata) {
+    out.isMetadata = true;
+  }
 
   if (typeof node.props.id === "string" && node.props.id.length > 0) {
     out.id = node.props.id;
   }
+  if (node.focused || node.props.focusable === true) {
+    out.focusable = true;
+  }
+  if (typeof node.props.opacity === "number" && Number.isFinite(node.props.opacity)) {
+    const pct = Math.round(Math.max(0, Math.min(1, node.props.opacity)) * 100);
+    if (pct < 100) {
+      out.opacity = pct;
+    }
+  }
   if (translation) {
-    out.translation = [translation[0], translation[1]];
+    out.translation = [roundNum(translation[0]), roundNum(translation[1])];
   }
   if (typeof width === "number") {
-    out.width = Math.round(width * 100) / 100;
+    out.width = roundNum(width);
   }
   if (typeof height === "number") {
-    out.height = Math.round(height * 100) / 100;
+    out.height = roundNum(height);
   }
+
+  const clippingRect = asTuple4(node.props.clippingRect);
+  if (clippingRect) {
+    out.clippingRect = [
+      roundNum(clippingRect[0]),
+      roundNum(clippingRect[1]),
+      roundNum(clippingRect[2]),
+      roundNum(clippingRect[3]),
+    ];
+  }
+
+  const normalizedColor = normalizeRsgColorHex(node.props.color);
+  if (normalizedColor) {
+    out.color = normalizedColor;
+  }
+
   if (typeof node.props.text === "string" && node.props.text.length > 0) {
     out.text = node.props.text;
+  }
+
+  if (typeof node.props.uri === "string" && node.props.uri.length > 0) {
+    out.uri = node.props.uri;
+  }
+
+  if (node.tag === "poster") {
+    const status =
+      mapLoadStatusToCode(node.runtimeFields?.loadStatus ?? node.props.loadStatus) ??
+      (out.uri ? 3 : 0);
+    out.loadStatus = status;
+    if (bitmapW !== undefined) {
+      out.bitmapWidth = bitmapW;
+    }
+    if (bitmapH !== undefined) {
+      out.bitmapHeight = bitmapH;
+    }
+  }
+
+  if (node.tag === "anchor") {
+    out.extends = "Scene";
+    const sw = stageSize?.width ?? 1920;
+    const sh = stageSize?.height ?? 1080;
+    out.bounds = [0, 0, sw, sh];
+    out.focused = true;
+    out.focusable = true;
+  } else if (!node.isMetadata && visible) {
+    const tx = translation?.[0] ?? 0;
+    const ty = translation?.[1] ?? 0;
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+
+    if (typeof width === "number" && typeof height === "number" && (width > 0 || height > 0)) {
+      minX = 0;
+      minY = 0;
+      maxX = width;
+      maxY = height;
+    }
+
+    for (const child of children) {
+      if (child.isMetadata || !child.visible || !child.bounds) {
+        continue;
+      }
+      const [cx, cy, cw, ch] = child.bounds;
+      if (cw <= 0 && ch <= 0) {
+        continue;
+      }
+      if (cx < minX) minX = cx;
+      if (cy < minY) minY = cy;
+      if (cx + cw > maxX) maxX = cx + cw;
+      if (cy + ch > maxY) maxY = cy + ch;
+    }
+
+    if (Number.isFinite(minX) && Number.isFinite(minY)) {
+      out.bounds = [
+        Math.round(tx + minX),
+        Math.round(ty + minY),
+        Math.round(maxX - minX),
+        Math.round(maxY - minY),
+      ];
+    }
   }
 
   return out;
@@ -421,6 +785,118 @@ export function createSvgStageScreenshot(
   };
 }
 
+function decodeBase64ToBytes(base64: string): Uint8Array {
+  if (typeof Buffer !== "undefined") {
+    return new Uint8Array(Buffer.from(base64, "base64"));
+  }
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function tryCreateRasterStageScreenshot(
+  host: EcpHostLike,
+  stage: EcpStageLike,
+  format: "png" | "jpeg"
+): EcpScreenshotResult | null {
+  const doc = (
+    globalThis as unknown as {
+      document?: {
+        createElement?: (tag: string) => {
+          width: number;
+          height: number;
+          getContext?: (type: string) => {
+            fillStyle: string;
+            globalAlpha: number;
+            font: string;
+            fillRect: (x: number, y: number, w: number, h: number) => void;
+            fillText: (text: string, x: number, y: number) => void;
+          } | null;
+          toDataURL?: (type: string, quality?: number) => string;
+        };
+      };
+    }
+  ).document;
+  if (!doc || typeof doc.createElement !== "function") {
+    return null;
+  }
+  try {
+    const canvas = doc.createElement("canvas");
+    const width = stage.width || 1920;
+    const height = stage.height || 1080;
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext?.("2d");
+    if (!ctx || typeof canvas.toDataURL !== "function") {
+      return null;
+    }
+
+    ctx.fillStyle = stage.stage.style?.backgroundColor || "#000000";
+    ctx.fillRect(0, 0, width, height);
+
+    const drawNode = (node: EcpHostNodeLike, offsetX: number, offsetY: number, parentAlpha: number) => {
+      if (node.isMetadata || node.props.visible === false) {
+        return;
+      }
+      const t = node.layoutTranslation ?? asTuple2(node.props.translation) ?? [0, 0];
+      const x = node.tag === "anchor" ? offsetX : offsetX + t[0];
+      const y = node.tag === "anchor" ? offsetY : offsetY + t[1];
+      const w =
+        typeof node.props.width === "number" && node.props.width > 0
+          ? node.props.width
+          : node.measuredTextBounds?.width ?? 0;
+      const h =
+        typeof node.props.height === "number" && node.props.height > 0
+          ? node.props.height
+          : node.measuredTextBounds?.height ?? 0;
+      const opacity = typeof node.props.opacity === "number" ? node.props.opacity : 1;
+      const alpha = parentAlpha * Math.max(0, Math.min(1, opacity));
+
+      ctx.globalAlpha = alpha;
+      if (node.tag === "rectangle" && w > 0 && h > 0) {
+        ctx.fillStyle = parseHexColorForSvg(node.props.color) ?? "#ffffff";
+        ctx.fillRect(x, y, w, h);
+      } else if (
+        (node.tag === "label" ||
+          node.tag === "simpleLabel" ||
+          node.tag === "multiStyleLabel" ||
+          node.tag === "scrollingLabel") &&
+        typeof node.props.text === "string" &&
+        node.props.text.length > 0
+      ) {
+        const fontSize =
+          typeof node.props.fontSize === "number" && node.props.fontSize > 0
+            ? node.props.fontSize
+            : 28;
+        ctx.fillStyle = parseHexColorForSvg(node.props.color) ?? "#ffffff";
+        ctx.font = `${fontSize}px sans-serif`;
+        ctx.fillText(node.props.text, x, y + fontSize);
+      }
+
+      for (const child of node.children) {
+        drawNode(child, x, y, alpha);
+      }
+    };
+
+    drawNode(host.rootNode, 0, 0, 1);
+    const mime = format === "jpeg" ? "image/jpeg" : "image/png";
+    const dataUrl = canvas.toDataURL(mime, 0.9);
+    const prefix = `data:${mime};base64,`;
+    if (!dataUrl.startsWith(prefix)) {
+      return null;
+    }
+    return {
+      contentType: mime,
+      data: decodeBase64ToBytes(dataUrl.slice(prefix.length)),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function encodeBase64(input: Uint8Array | string): string {
   const bytes =
     typeof input === "string" ? new TextEncoder().encode(input) : input;
@@ -453,65 +929,284 @@ function readRuntimeSingleton(name: string): Record<string, unknown> | null {
 
 function buildDeviceInfoSnapshot(
   stage: EcpStageLike,
-  raw: Record<string, unknown> | null
+  raw: Record<string, unknown> | null,
+  startedAtMs: number
 ): EcpDeviceInfoSnapshot {
   const osVersion = (raw?.osVersion as Record<string, unknown> | undefined) ?? {};
   const major = typeof osVersion.major === "string" ? osVersion.major : "16";
   const minor = typeof osVersion.minor === "string" ? osVersion.minor : "0";
+  const revision = typeof osVersion.revision === "string" ? osVersion.revision : "0";
   const build = typeof osVersion.build === "string" ? osVersion.build : "0000";
+  const softwareVersion = `${major}.${minor}.${revision}`;
   const displayWidth = stage.width || 1920;
   const displayHeight = stage.height || 1080;
+  const uiResolution = displayHeight <= 720 ? "720p" : "1080p";
   const videoMode =
-    typeof raw?.videoMode === "string" && raw.videoMode
-      ? raw.videoMode
-      : displayHeight <= 720
-        ? "720p"
-        : "1080p";
+    typeof raw?.videoMode === "string" && raw.videoMode ? raw.videoMode : uiResolution;
   const modelNumber =
     typeof raw?.model === "string" && raw.model ? raw.model : "RSG-WEB-FHD";
+  const modelType = typeof raw?.modelType === "string" ? raw.modelType.toUpperCase() : "STB";
   const udn =
     typeof raw?.channelClientId === "string" && raw.channelClientId
       ? raw.channelClientId
       : "00000000-0000-4000-8000-000000000001";
+  const advertisingId =
+    typeof raw?.rida === "string" && raw.rida
+      ? raw.rida
+      : "00000000-0000-4000-8000-000000000000";
+  const locale = typeof raw?.currentLocale === "string" && raw.currentLocale ? raw.currentLocale : "en_US";
+  const language = locale.split(/[_-]/)[0] || "en";
+  const country = typeof raw?.userCountryCode === "string" && raw.userCountryCode ? raw.userCountryCode : "US";
+  const timezone = typeof raw?.timezone === "string" && raw.timezone ? raw.timezone : "UTC";
+  const timeZoneOffset = timezone === "UTC" ? 0 : -new Date().getTimezoneOffset();
+  const uptime = Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000));
+  const buildNumber = `RSG.${major.padStart(2, "0")}E${build.padStart(5, "0")}A`;
 
   return {
     udn,
     serialNumber: "RSGWEB000000",
     deviceId: "RSGWEB000000",
+    advertisingId,
+    userProfileType: "adult",
     vendorName: "rsg-web",
     modelName: "rsg-web-preview",
     modelNumber,
-    modelRegion: typeof raw?.userCountryCode === "string" ? raw.userCountryCode : "US",
+    modelRegion: country,
+    isTv: modelType === "TV",
+    isStick: false,
+    screenSize: 55,
+    uiResolution,
+    supportsEthernet: true,
+    wifiMac: "00:00:00:00:00:00",
+    wifiDriver: "virtual",
+    hasWifi5GSupport: true,
+    ethernetMac: "00:00:00:00:00:00",
+    networkType: "ethernet",
+    networkName: "",
     friendlyDeviceName: "rsg-web Preview",
     friendlyModelName: "rsg-web Preview",
+    defaultDeviceName: "rsg-web Preview",
     userDeviceName: "rsg-web Preview",
-    softwareVersion: `${major}.${minor}`,
+    userDeviceLocation: "Localhost",
+    buildNumber,
+    softwareVersion,
     softwareBuild: build,
-    uiResolution: displayHeight <= 720 ? "720p" : "1080p",
+    lightningBaseBuildNumber: "",
+    uiBuildNumber: buildNumber,
+    uiSoftwareVersion: softwareVersion,
+    uiSoftwareBuild: build,
+    secureDevice: false,
+    ecpSettingMode: "enabled",
+    ecpTlsEnabled: false,
+    language,
+    country,
+    locale,
+    closedCaptionMode: "Off",
+    timeZoneAuto: true,
+    timezone,
+    timeZoneName: timezone,
+    timeZoneTz: timezone,
+    timeZoneOffset,
+    clockFormat: "24-hour",
+    uptime,
+    powerMode: "PowerOn",
+    supportsSuspend: false,
+    supportsFindRemote: false,
+    supportsAudioGuide: false,
+    supportsRva: false,
+    hasHandsFreeVoiceRemote: false,
+    developerEnabled: true,
+    keyedDeveloperId: "",
+    deviceAutomationBridgeEnabled: false,
+    searchEnabled: false,
+    searchChannelsEnabled: false,
+    voiceSearchEnabled: false,
+    supportsPrivateListening: false,
+    privateListeningBlocked: false,
+    supportsWarmStandby: false,
+    headphonesConnected: false,
+    supportsAudioSettings: false,
+    supportsEcsTextedit: true,
+    supportsEcsMicrophone: false,
+    supportsWakeOnWlan: false,
+    supportsAirplay: false,
+    hasMobileScreensaver: false,
+    supportUrl: "https://github.com/rsg-web/rsg-web",
+    supportsTrc: false,
     videoMode,
     displayWidth,
     displayHeight,
     graphicsPlatform:
       typeof raw?.graphicsPlatform === "string" ? raw.graphicsPlatform : "opengl",
-    locale: typeof raw?.currentLocale === "string" ? raw.currentLocale : "en_US",
-    country: typeof raw?.userCountryCode === "string" ? raw.userCountryCode : "US",
-    timezone: typeof raw?.timezone === "string" ? raw.timezone : "UTC",
-    developerEnabled: true,
   };
 }
 
 function buildActiveAppSnapshot(raw: Record<string, unknown> | null): EcpActiveAppSnapshot {
+  const id = typeof raw?.id === "string" && raw.id ? raw.id : "dev";
   return {
-    id: typeof raw?.id === "string" && raw.id ? raw.id : "dev",
+    id,
     type: "appl",
     version: typeof raw?.version === "string" && raw.version ? raw.version : "0.1.0",
     title: typeof raw?.title === "string" && raw.title ? raw.title : "rsg-web Preview",
+    uiLocation: id,
+  };
+}
+
+function mapPlaybackStateToPlayerState(rawState: unknown): {
+  state: EcpMediaPlayerSnapshot["state"];
+  error: boolean;
+} {
+  if (typeof rawState !== "string") {
+    return { state: "close", error: false };
+  }
+  switch (rawState.toLowerCase()) {
+    case "playing":
+    case "play":
+      return { state: "play", error: false };
+    case "paused":
+    case "pause":
+      return { state: "pause", error: false };
+    case "buffering":
+    case "buffer":
+      return { state: "buffer", error: false };
+    case "error":
+      return { state: "close", error: true };
+    case "stopped":
+    case "stopping":
+    case "finished":
+    case "none":
+    default:
+      return { state: "close", error: false };
+  }
+}
+
+function findActiveMediaNode(root: EcpHostNodeLike): EcpHostNodeLike | null {
+  let fallback: EcpHostNodeLike | null = null;
+  const walk = (node: EcpHostNodeLike): EcpHostNodeLike | null => {
+    if (node.tag === "video" || node.tag === "audio") {
+      const stateVal = node.runtimeFields?.state ?? node.props.state;
+      const mapped = mapPlaybackStateToPlayerState(stateVal);
+      if (mapped.state === "play" || mapped.state === "pause" || mapped.state === "buffer") {
+        return node;
+      }
+      if (!fallback) {
+        fallback = node;
+      }
+    }
+    for (const child of node.children) {
+      const found = walk(child);
+      if (found) {
+        return found;
+      }
+    }
+    return null;
+  };
+  return walk(root) ?? fallback;
+}
+
+function buildMediaPlayerSnapshot(
+  host: EcpHostLike,
+  app: EcpActiveAppSnapshot
+): EcpMediaPlayerSnapshot {
+  const mediaNode = findActiveMediaNode(host.rootNode);
+  if (!mediaNode) {
+    return {
+      state: "close",
+      error: false,
+      plugin: { id: app.id, name: app.title, bandwidth: "0 bps" },
+      format: { audio: "none", video: "none", captions: "none", drm: "none" },
+    };
+  }
+
+  const rawState = mediaNode.runtimeFields?.state ?? mediaNode.props.state;
+  const { state, error } = mapPlaybackStateToPlayerState(rawState);
+  const isVideo = mediaNode.tag === "video";
+  const active = state === "play" || state === "pause" || state === "buffer";
+  const posSec =
+    typeof mediaNode.runtimeFields?.position === "number"
+      ? mediaNode.runtimeFields.position
+      : typeof mediaNode.props.position === "number"
+        ? mediaNode.props.position
+        : 0;
+  const durSec =
+    typeof mediaNode.runtimeFields?.duration === "number"
+      ? mediaNode.runtimeFields.duration
+      : typeof mediaNode.props.duration === "number"
+        ? mediaNode.props.duration
+        : 0;
+
+  const snapshot: EcpMediaPlayerSnapshot = {
+    state,
+    error,
+    plugin: { id: app.id, name: app.title, bandwidth: "0 bps" },
+    format: {
+      audio: active ? "aac" : "none",
+      video: active && isVideo ? "h264" : "none",
+      captions: "none",
+      drm: "none",
+    },
+  };
+
+  if (active) {
+    snapshot.positionMs = Math.max(0, Math.round(posSec * 1000));
+    snapshot.durationMs = Math.max(0, Math.round(durSec * 1000));
+    snapshot.isLive = false;
+  }
+
+  return snapshot;
+}
+
+function collectBitmapsSnapshot(host: EcpHostLike, channelId: string): EcpBitmapsSnapshot {
+  const seen = new Set<string>();
+  const bitmaps: EcpBitmapEntry[] = [];
+  const walk = (node: EcpHostNodeLike) => {
+    if (node.tag === "poster" && typeof node.props.uri === "string" && node.props.uri.length > 0) {
+      const uri = node.props.uri;
+      const width = Math.round(
+        (typeof node.runtimeFields?.bitmapWidth === "number" && node.runtimeFields.bitmapWidth > 0
+          ? node.runtimeFields.bitmapWidth
+          : typeof node.props.width === "number" && node.props.width > 0
+            ? node.props.width
+            : 0)
+      );
+      const height = Math.round(
+        (typeof node.runtimeFields?.bitmapHeight === "number" && node.runtimeFields.bitmapHeight > 0
+          ? node.runtimeFields.bitmapHeight
+          : typeof node.props.height === "number" && node.props.height > 0
+            ? node.props.height
+            : 0)
+      );
+      const key = `${uri}:${width}x${height}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        const bpp = 4;
+        bitmaps.push({
+          width,
+          height,
+          bpp,
+          size: width * height * bpp,
+          name: uri,
+        });
+      }
+    }
+    for (const child of node.children) {
+      walk(child);
+    }
+  };
+  walk(host.rootNode);
+  return {
+    timestamp: Date.now(),
+    channelId,
+    bitmaps,
   };
 }
 
 export function attachEcpBridge(options: EcpBridgeOptions): EcpBridgeHandle {
   const relayPath = normalizeRelayPath(options.relayPath);
-  const fetchImpl = options.fetch ?? (typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : undefined);
+  const startedAtMs = Date.now();
+  const fetchImpl =
+    options.fetch ??
+    (typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : undefined);
   const globalWithBrowser = globalThis as unknown as {
     EventSource?: EcpEventSourceConstructor;
     window?: {
@@ -525,6 +1220,11 @@ export function attachEcpBridge(options: EcpBridgeOptions): EcpBridgeHandle {
     "EventSource" in options ? options.EventSource : globalWithBrowser.EventSource;
   let connected = false;
   let eventSource: EcpEventSourceLike | null = null;
+
+  const getAppSnapshot = (): EcpActiveAppSnapshot => {
+    const raw = options.getAppInfo ? options.getAppInfo() : readRuntimeSingleton("AppInfo");
+    return buildActiveAppSnapshot(raw);
+  };
 
   const handleCommand = async (command: EcpRelayCommand): Promise<EcpRelayReply> => {
     try {
@@ -569,6 +1269,14 @@ export function attachEcpBridge(options: EcpBridgeOptions): EcpBridgeHandle {
           };
         }
         case "launch": {
+          const activeApp = getAppSnapshot();
+          if (command.appId !== activeApp.id) {
+            return {
+              requestId: command.requestId,
+              ok: false,
+              status: 404,
+            };
+          }
           if (options.onLaunch) {
             await options.onLaunch(command.params, command.appId);
           } else if (
@@ -595,6 +1303,24 @@ export function attachEcpBridge(options: EcpBridgeOptions): EcpBridgeHandle {
             body: { appId: command.appId, params: command.params },
           };
         }
+        case "input": {
+          if (options.onInput) {
+            await options.onInput(command.params);
+          }
+          if (typeof globalWithBrowser.CustomEvent === "function") {
+            globalWithBrowser.window?.dispatchEvent?.(
+              new globalWithBrowser.CustomEvent("rsg:ecp-input", {
+                detail: { params: command.params },
+              })
+            );
+          }
+          return {
+            requestId: command.requestId,
+            ok: true,
+            status: 200,
+            body: { params: command.params },
+          };
+        }
         case "query-device-info": {
           const raw = options.getDeviceInfo
             ? options.getDeviceInfo()
@@ -603,34 +1329,157 @@ export function attachEcpBridge(options: EcpBridgeOptions): EcpBridgeHandle {
             requestId: command.requestId,
             ok: true,
             status: 200,
-            body: buildDeviceInfoSnapshot(options.stage, raw),
+            body: buildDeviceInfoSnapshot(options.stage, raw, startedAtMs),
+          };
+        }
+        case "query-apps": {
+          return {
+            requestId: command.requestId,
+            ok: true,
+            status: 200,
+            body: [getAppSnapshot()],
           };
         }
         case "query-active-app": {
-          const raw = options.getAppInfo
-            ? options.getAppInfo()
-            : readRuntimeSingleton("AppInfo");
           return {
             requestId: command.requestId,
             ok: true,
             status: 200,
-            body: buildActiveAppSnapshot(raw),
+            body: getAppSnapshot(),
+          };
+        }
+        case "query-app-ui": {
+          const app = getAppSnapshot();
+          const stageWidth = options.stage.width || 1920;
+          const stageHeight = options.stage.height || 1080;
+          const root = serializeHostTree(options.host.rootNode, {
+            width: stageWidth,
+            height: stageHeight,
+          });
+          const snapshot: EcpAppUiSnapshot = {
+            app,
+            stageWidth,
+            stageHeight,
+            focused: true,
+            root,
+          };
+          return {
+            requestId: command.requestId,
+            ok: true,
+            status: 200,
+            body: snapshot,
+          };
+        }
+        case "query-sgnodes": {
+          const app = getAppSnapshot();
+          const stageWidth = options.stage.width || 1920;
+          const stageHeight = options.stage.height || 1080;
+          const root = serializeHostTree(options.host.rootNode, {
+            width: stageWidth,
+            height: stageHeight,
+          });
+          const snapshot: EcpSgNodesSnapshot = {
+            timestamp: Date.now(),
+            mode: command.mode,
+            nodeId: command.nodeId,
+            app,
+            root,
+          };
+          return {
+            requestId: command.requestId,
+            ok: true,
+            status: 200,
+            body: snapshot,
           };
         }
         case "query-scenegraph": {
+          const stageWidth = options.stage.width || 1920;
+          const stageHeight = options.stage.height || 1080;
           return {
             requestId: command.requestId,
             ok: true,
             status: 200,
-            body: serializeHostTree(options.host.rootNode),
+            body: serializeHostTree(options.host.rootNode, {
+              width: stageWidth,
+              height: stageHeight,
+            }),
+          };
+        }
+        case "query-media-player": {
+          const app = getAppSnapshot();
+          return {
+            requestId: command.requestId,
+            ok: true,
+            status: 200,
+            body: buildMediaPlayerSnapshot(options.host, app),
+          };
+        }
+        case "query-bitmaps": {
+          const app = getAppSnapshot();
+          return {
+            requestId: command.requestId,
+            ok: true,
+            status: 200,
+            body: collectBitmapsSnapshot(options.host, app.id),
+          };
+        }
+        case "query-icon": {
+          const app = getAppSnapshot();
+          if (command.appId !== app.id) {
+            return {
+              requestId: command.requestId,
+              ok: false,
+              status: 404,
+            };
+          }
+          if (options.getAppIcon) {
+            const custom = await options.getAppIcon();
+            if (custom) {
+              return {
+                requestId: command.requestId,
+                ok: true,
+                status: 200,
+                contentType: custom.contentType,
+                bodyBase64: encodeBase64(custom.data),
+              };
+            }
+          }
+          return {
+            requestId: command.requestId,
+            ok: true,
+            status: 200,
+            contentType: "image/png",
+            bodyBase64: DEFAULT_APP_ICON_PNG_BASE64,
+          };
+        }
+        case "query-registry": {
+          const app = getAppSnapshot();
+          if (command.appId !== app.id) {
+            return {
+              requestId: command.requestId,
+              ok: false,
+              status: 404,
+            };
+          }
+          return {
+            requestId: command.requestId,
+            ok: true,
+            status: 202,
+            body: { status: "FAILED", error: "Device not keyed" },
           };
         }
         case "screenshot": {
           let result: EcpScreenshotResult | null | undefined;
           if (options.captureScreenshot) {
-            result = await options.captureScreenshot();
+            result = await options.captureScreenshot(command.format);
           } else if (options.svgScreenshotFallback) {
-            result = createSvgStageScreenshot(options.host, options.stage);
+            if (command.format === "jpeg" || command.format === "png") {
+              result =
+                tryCreateRasterStageScreenshot(options.host, options.stage, command.format) ??
+                createSvgStageScreenshot(options.host, options.stage);
+            } else {
+              result = createSvgStageScreenshot(options.host, options.stage);
+            }
           }
           if (!result) {
             return {

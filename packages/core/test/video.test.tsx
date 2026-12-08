@@ -170,4 +170,38 @@ describe("Video preview surface (non-DRM)", () => {
 
     mounted.dispose();
   });
+
+  it("records runtimeFields on HostNode for ECP inspection even when fields are unobserved", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const [seek, setSeek] = createSignal<number | undefined>(undefined);
+
+    const mounted = mountRsgApp(
+      () => (
+        <group>
+          <video id="unobserved-video" width={640} height={360} control="play" seek={seek()} notificationInterval={0}>
+            <contentNode
+              url="https://example.invalid/sample.m3u8"
+              streamFormat="hls"
+              title="Unobserved Sample"
+              length={120}
+            />
+          </video>
+        </group>
+      ),
+      { container }
+    );
+
+    await mounted.awaitTransaction();
+
+    const videoNode = mounted.host.findNodeById("unobserved-video");
+    expect(videoNode?.runtimeFields?.state).toBe("playing");
+    expect(videoNode?.runtimeFields?.duration).toBe(120);
+
+    setSeek(30);
+    await mounted.awaitTransaction();
+    expect(videoNode?.runtimeFields?.position).toBe(30);
+
+    mounted.dispose();
+  });
 });
