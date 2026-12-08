@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { transformAsync } from "@babel/core";
 import babelPresetTypescript from "@babel/preset-typescript";
@@ -16,7 +17,9 @@ export interface RsgWebPluginOptions {
 const DEFAULT_RSG_PACKAGES = [/[\\/]node_modules[\\/]@roku-sdk[\\/]/];
 const JSX_FILE_RE = /\.[jt]sx(\?.*)?$/;
 const STUB_EXT_RE = /\.(xml|brs)(\?.*)?$/;
+const RSG_IMAGE_EXT_RE = /\.(png|jpe?g|webp)$/i;
 const PKG_URI_PREFIX = "pkg:/";
+const RSG_IMAGE_VIRTUAL_PREFIX = "\0rsg-web-image:";
 
 const DEFAULT_OPTIMIZE_EXCLUDE = [
   "@roku-sdk/solid",
@@ -50,6 +53,114 @@ function shouldTransformJsx(id: string, includePackages: RegExp[]): boolean {
     return true;
   }
   return includePackages.some((pattern) => pattern.test(cleanId));
+}
+
+function readPngDimensions(buf: Buffer): { width: number; height: number } | null {
+  if (buf.length < 24 || buf[0] !== 0x89 || buf[1] !== 0x50 || buf[2] !== 0x4e || buf[3] !== 0x47) {
+    return null;
+  }
+  return {
+    width: buf.readUInt32BE(16),
+    height: buf.readUInt32BE(20),
+  };
+}
+
+function readJpegDimensions(buf: Buffer): { width: number; height: number } | null {
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) {
+    return null;
+  }
+  let offset = 2;
+  while (offset + 9 < buf.length) {
+    if (buf[offset] !== 0xff) {
+      offset++;
+      continue;
+    }
+    const marker = buf[offset + 1];
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      offset += 2;
+      continue;
+    }
+    if (marker === 0xd9 || marker === 0xda) {
+      break;
+    }
+    const segmentLen = buf.readUInt16BE(offset + 2);
+    if (
+      marker === 0xc0 ||
+      marker === 0xc1 ||
+      marker === 0xc2 ||
+      marker === 0xc3 ||
+      marker === 0xc5 ||
+      marker === 0xc6 ||
+      marker === 0xc7 ||
+      marker === 0xc9 ||
+      marker === 0xca ||
+      marker === 0xcb
+    ) {
+      return {
+        height: buf.readUInt16BE(offset + 5),
+        width: buf.readUInt16BE(offset + 7),
+      };
+    }
+    if (segmentLen < 2) {
+      break;
+    }
+    offset += 2 + segmentLen;
+  }
+  return null;
+}
+
+function readWebpDimensions(buf: Buffer): { width: number; height: number } | null {
+  if (
+    buf.length < 30 ||
+    buf.toString("ascii", 0, 4) !== "RIFF" ||
+    buf.toString("ascii", 8, 12) !== "WEBP"
+  ) {
+    return null;
+  }
+  const chunk = buf.toString("ascii", 12, 16);
+  if (chunk === "VP8X") {
+    const width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
+    const height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
+    return { width, height };
+  }
+  if (chunk === "VP8 " && buf.length >= 30) {
+    const width = buf.readUInt16LE(26) & 0x3fff;
+    const height = buf.readUInt16LE(28) & 0x3fff;
+    return { width, height };
+  }
+  if (chunk === "VP8L" && buf.length >= 25) {
+    const bits = buf.readUInt32LE(21);
+    const width = (bits & 0x3fff) + 1;
+    const height = ((bits >> 14) & 0x3fff) + 1;
+    return { width, height };
+  }
+  return null;
+}
+
+export function readImageDimensions(filePath: string): { width: number; height: number } {
+  try {
+    const fd = fs.openSync(filePath, "r");
+    try {
+      const buf = Buffer.alloc(65536);
+      const bytesRead = fs.readSync(fd, buf, 0, buf.length, 0);
+      const slice = buf.subarray(0, bytesRead);
+      const ext = path.extname(filePath).toLowerCase();
+      if (ext === ".png") {
+        return readPngDimensions(slice) ?? { width: 0, height: 0 };
+      }
+      if (ext === ".jpg" || ext === ".jpeg") {
+        return readJpegDimensions(slice) ?? { width: 0, height: 0 };
+      }
+      if (ext === ".webp") {
+        return readWebpDimensions(slice) ?? { width: 0, height: 0 };
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    // Missing or unreadable files fall back to zero dimensions.
+  }
+  return { width: 0, height: 0 };
 }
 
 export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
@@ -86,7 +197,7 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
       resolvedConfig = config;
     },
 
-    resolveId(source, importer) {
+    async resolveId(source, importer, resolveOptions) {
       if (STUB_EXT_RE.test(source)) {
         const cleanSource = stripQuery(source);
         const resolved = importer
@@ -95,6 +206,7 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
         return `\0rsg-web-stub:${resolved}`;
       }
 
+      let targetSource = source;
       if (source.startsWith(PKG_URI_PREFIX)) {
         const relPath = source.slice(PKG_URI_PREFIX.length).replace(/^\/+/, "");
         const baseDir =
@@ -102,7 +214,32 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
           resolvedConfig?.publicDir ??
           resolvedConfig?.root ??
           process.cwd();
-        return path.resolve(baseDir, relPath);
+        targetSource = path.resolve(baseDir, relPath);
+      }
+
+      // Wrap bare image imports into RSG's `{ uri, dimensions }` contract unless a query like `?url` is present.
+      if (!targetSource.includes("?") && RSG_IMAGE_EXT_RE.test(targetSource)) {
+        let resolvedPath: string | null = null;
+        if (path.isAbsolute(targetSource)) {
+          resolvedPath = targetSource;
+        } else if (typeof this?.resolve === "function") {
+          const resolved = await this.resolve(targetSource, importer, {
+            ...resolveOptions,
+            skipSelf: true,
+          });
+          if (resolved && !resolved.external) {
+            resolvedPath = stripQuery(resolved.id);
+          }
+        } else if (importer) {
+          resolvedPath = path.resolve(path.dirname(stripQuery(importer)), targetSource);
+        }
+        if (resolvedPath) {
+          return `${RSG_IMAGE_VIRTUAL_PREFIX}${resolvedPath}`;
+        }
+      }
+
+      if (targetSource !== source) {
+        return targetSource;
       }
 
       return null;
@@ -114,6 +251,21 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
         const stem = path.basename(targetPath, path.extname(targetPath));
         return `export default ${JSON.stringify(stem)};\n`;
       }
+
+      if (id.startsWith(RSG_IMAGE_VIRTUAL_PREFIX)) {
+        const filePath = id.slice(RSG_IMAGE_VIRTUAL_PREFIX.length);
+        const dims = readImageDimensions(filePath);
+        const normalizedPath = filePath.replace(/\\/g, "/");
+        const urlImport = JSON.stringify(`${normalizedPath}?url`);
+        return [
+          `import assetUrl from ${urlImport};`,
+          `export const uri = assetUrl;`,
+          `export const dimensions = { fhd: ${JSON.stringify(dims)} };`,
+          `export default { uri, dimensions };`,
+          "",
+        ].join("\n");
+      }
+
       return null;
     },
 

@@ -1,8 +1,10 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { ConfigEnv, ResolvedConfig } from "vite";
 import { describe, expect, it } from "vitest";
 
-import { rsgWebPlugin } from "../src/index";
+import { readImageDimensions, rsgWebPlugin } from "../src/index";
 
 describe("@rsg-web/vite-plugin", () => {
   it("compiles TSX with babel-preset-solid universal mode targeting @roku-sdk/solid", async () => {
@@ -48,29 +50,65 @@ describe("@rsg-web/vite-plugin", () => {
     expect(thirdPartyResult).toBeNull();
   });
 
-  it("stubs .xml and .brs imports with their component stem default export", () => {
+  it("stubs .xml and .brs imports with their component stem default export", async () => {
     const plugin = rsgWebPlugin();
-    const resolveId = plugin.resolveId as (source: string, importer?: string) => string | null;
+    const resolveId = plugin.resolveId as (
+      source: string,
+      importer?: string
+    ) => Promise<string | null>;
     const load = plugin.load as (id: string) => string | null;
 
-    const xmlId = resolveId("./FocusBoundaryBaseShim.xml", "/app/src/focus.tsx");
+    const xmlId = await resolveId("./FocusBoundaryBaseShim.xml", "/app/src/focus.tsx");
     expect(xmlId).toBeTruthy();
     expect(load(xmlId!)).toContain('export default "FocusBoundaryBaseShim"');
 
-    const brsId = resolveId("./helper.brs", "/app/src/focus.tsx");
+    const brsId = await resolveId("./helper.brs", "/app/src/focus.tsx");
     expect(brsId).toBeTruthy();
     expect(load(brsId!)).toContain('export default "helper"');
   });
 
-  it("resolves static pkg:/ imports against pkgRoot", () => {
-    const pkgRoot = path.resolve("/virtual/pkg");
-    const plugin = rsgWebPlugin({ pkgRoot });
-    const configResolved = plugin.configResolved as (config: ResolvedConfig) => void;
-    configResolved({ root: "/virtual", publicDir: "/virtual/public" } as ResolvedConfig);
+  it("wraps bare image imports into RSG { uri, dimensions } modules and resolves pkg:/ paths", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rsg-img-test-"));
+    try {
+      // Minimal valid 24-byte PNG header declaring 64x32 dimensions.
+      const pngHeader = Buffer.alloc(24);
+      pngHeader.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+      pngHeader.writeUInt32BE(13, 8);
+      pngHeader.write("IHDR", 12, "ascii");
+      pngHeader.writeUInt32BE(64, 16);
+      pngHeader.writeUInt32BE(32, 20);
 
-    const resolveId = plugin.resolveId as (source: string, importer?: string) => string | null;
-    const resolved = resolveId("pkg:/images/logo.png", "/virtual/src/App.tsx");
-    expect(resolved).toBe(path.resolve(pkgRoot, "images/logo.png"));
+      const imgDir = path.join(tmpDir, "images");
+      fs.mkdirSync(imgDir, { recursive: true });
+      const pngPath = path.join(imgDir, "badge.png");
+      fs.writeFileSync(pngPath, pngHeader);
+
+      expect(readImageDimensions(pngPath)).toEqual({ width: 64, height: 32 });
+
+      const plugin = rsgWebPlugin({ pkgRoot: tmpDir });
+      const configResolved = plugin.configResolved as (config: ResolvedConfig) => void;
+      configResolved({ root: tmpDir, publicDir: tmpDir } as ResolvedConfig);
+
+      const resolveId = plugin.resolveId as (
+        source: string,
+        importer?: string
+      ) => Promise<string | null>;
+      const load = plugin.load as (id: string) => string | null;
+
+      const virtualId = await resolveId("pkg:/images/badge.png", path.join(tmpDir, "src/App.tsx"));
+      expect(virtualId).toBe(`\0rsg-web-image:${pngPath}`);
+
+      const code = load(virtualId!);
+      expect(code).toContain("export const uri = assetUrl;");
+      expect(code).toContain('"width":64,"height":32');
+      expect(code).toContain("export default { uri, dimensions };");
+
+      // Explicit ?url query bypasses the wrapper so Vite handles the raw URL asset.
+      const rawUrlId = await resolveId(`${pngPath}?url`, path.join(tmpDir, "src/App.tsx"));
+      expect(rawUrlId).toBeNull();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it("defines __DEV__ and excludes @roku-sdk/* from optimizeDeps", () => {

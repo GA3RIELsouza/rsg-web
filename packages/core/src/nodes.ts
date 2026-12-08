@@ -1,4 +1,8 @@
 import { parseRsgColor } from "./color";
+import { applyEffectStyles } from "./effect";
+import { resolveFontProp } from "./fonts";
+import { syncPosterNode, type PosterFieldDispatcher } from "./poster";
+import { stopScrollingLabel, syncScrollingLabel } from "./scrollingLabel";
 
 export const METADATA_NODE_TAGS = new Set<string>([
   "font",
@@ -11,6 +15,32 @@ export const METADATA_NODE_TAGS = new Set<string>([
   "vector2dFieldInterpolator",
   "colorFieldInterpolator",
   "rsgPalette",
+  "audio",
+  "soundEffect",
+  "modal",
+  "modal-dialog",
+  "standardDialog",
+  "standardDialogExt",
+  "standardMessageDialogExt",
+  "standardKeyboardDialog",
+  "standardKeyboardDialogExt",
+  "standardPinPadDialogExt",
+  "standardProgressDialogExt",
+  "stdDlgTitleArea",
+  "stdDlgContentArea",
+  "stdDlgButtonArea",
+  "stdDlgSideCardArea",
+  "stdDlgButton",
+  "stdDlgItemGroup",
+  "stdDlgActionCardItem",
+  "stdDlgBulletTextItem",
+  "stdDlgDeterminateProgressItem",
+  "stdDlgGraphicItem",
+  "stdDlgMultiStyleTextItem",
+  "stdDlgKeyboardItem",
+  "stdDlgProgressItem",
+  "stdDlgTextItem",
+  "stdDlgCustomItem",
 ]);
 
 export type HostPropValue = unknown;
@@ -25,6 +55,16 @@ export interface HostNode {
   children: HostNode[];
   focused: boolean;
 }
+
+export interface SyncNodeContext {
+  pkgBaseUrl: string;
+  dispatchFieldChange: PosterFieldDispatcher;
+}
+
+const DEFAULT_SYNC_CONTEXT: SyncNodeContext = {
+  pkgBaseUrl: "",
+  dispatchFieldChange: () => false,
+};
 
 export function isMetadataTag(tag: string): boolean {
   return METADATA_NODE_TAGS.has(tag);
@@ -46,7 +86,6 @@ export function createHostNode(ref: object, tag: string, doc: Document): HostNod
 
     if (tag === "label" || tag === "simpleLabel" || tag === "scrollingLabel") {
       Object.assign(element.style, {
-        whiteSpace: "pre",
         lineHeight: "1.2",
         fontSize: "28px",
         color: "#ffffff",
@@ -64,6 +103,12 @@ export function createHostNode(ref: object, tag: string, doc: Document): HostNod
     children: [],
     focused: false,
   };
+}
+
+export function cleanupHostNode(node: HostNode): void {
+  if (node.element && node.tag === "scrollingLabel") {
+    stopScrollingLabel(node.element);
+  }
 }
 
 function asNumberTuple(value: unknown): [number, number] | undefined {
@@ -92,7 +137,53 @@ function asNumberQuad(value: unknown): [number, number, number, number] | undefi
   return undefined;
 }
 
-export function syncNodeStyles(node: HostNode): void {
+function getOrCreateLabelSpan(el: HTMLElement): HTMLSpanElement {
+  let span = el.querySelector<HTMLSpanElement>(":scope > [data-rsg-label-text]");
+  if (!span) {
+    span = el.ownerDocument.createElement("span");
+    span.dataset.rsgLabelText = "";
+    span.style.minWidth = "0";
+    el.appendChild(span);
+  }
+  return span;
+}
+
+function syncTextTypography(
+  el: HTMLElement,
+  props: Record<string, HostPropValue>,
+  pkgBaseUrl: string
+): void {
+  const font = resolveFontProp(props.font, el.ownerDocument, pkgBaseUrl);
+  if (font) {
+    el.style.fontFamily = font.fontFamily;
+    el.style.fontSize = `${font.fontSize}px`;
+    el.style.fontWeight = font.fontWeight ?? "normal";
+  } else {
+    el.style.fontFamily = "";
+    el.style.fontSize = "28px";
+    el.style.fontWeight = "normal";
+  }
+
+  const cssColor = parseRsgColor(props.color as string | number | null | undefined);
+  el.style.color = cssColor ?? "#ffffff";
+}
+
+function syncLabelAlignment(el: HTMLElement, props: Record<string, HostPropValue>): void {
+  const horizAlign = typeof props.horizAlign === "string" ? props.horizAlign : "left";
+  const vertAlign = typeof props.vertAlign === "string" ? props.vertAlign : "top";
+  el.style.display = "flex";
+  el.style.justifyContent =
+    horizAlign === "center" ? "center" : horizAlign === "right" ? "flex-end" : "flex-start";
+  el.style.alignItems =
+    vertAlign === "center" ? "center" : vertAlign === "bottom" ? "flex-end" : "flex-start";
+  el.style.textAlign =
+    horizAlign === "center" ? "center" : horizAlign === "right" ? "right" : "left";
+}
+
+export function syncNodeStyles(
+  node: HostNode,
+  context: SyncNodeContext = DEFAULT_SYNC_CONTEXT
+): void {
   const el = node.element;
   if (!el) {
     return;
@@ -112,15 +203,30 @@ export function syncNodeStyles(node: HostNode): void {
     delete el.dataset.rsgFocused;
   }
 
+  if (props.visible === false) {
+    el.dataset.rsgVisible = "false";
+  } else {
+    delete el.dataset.rsgVisible;
+  }
+
   const width = typeof props.width === "number" ? props.width : undefined;
   const height = typeof props.height === "number" ? props.height : undefined;
-  const isLabel = tag === "label" || tag === "simpleLabel" || tag === "scrollingLabel";
+  const isLabel = tag === "label" || tag === "simpleLabel";
+  const isScrollingLabel = tag === "scrollingLabel";
 
-  if (width !== undefined) {
-    el.style.width = isLabel && width === 0 ? "auto" : `${width}px`;
-  }
-  if (height !== undefined) {
-    el.style.height = isLabel && height === 0 ? "auto" : `${height}px`;
+  if (!isScrollingLabel && tag !== "poster") {
+    if (width !== undefined) {
+      el.style.width = isLabel && width === 0 ? "auto" : `${width}px`;
+    } else if (isLabel) {
+      el.style.width = "auto";
+    }
+    if (height !== undefined) {
+      el.style.height = isLabel && height === 0 ? "auto" : `${height}px`;
+    } else if (isLabel) {
+      el.style.height = "auto";
+    }
+  } else if (isScrollingLabel) {
+    el.style.height = height !== undefined && height > 0 ? `${height}px` : "auto";
   }
 
   const transforms: string[] = [];
@@ -147,12 +253,6 @@ export function syncNodeStyles(node: HostNode): void {
     el.style.opacity = "";
   }
 
-  if (typeof props.visible === "boolean") {
-    el.style.visibility = props.visible ? "visible" : "hidden";
-  } else {
-    el.style.visibility = "";
-  }
-
   const clip = asNumberQuad(props.clippingRect);
   if (clip && (clip[2] > 0 || clip[3] > 0)) {
     const [cx, cy, cw, ch] = clip;
@@ -161,29 +261,76 @@ export function syncNodeStyles(node: HostNode): void {
     el.style.clipPath = "";
   }
 
-  const cssColor = parseRsgColor(props.color as string | number | null | undefined);
+  const effectProp =
+    props.effect && typeof props.effect === "object" && "props" in props.effect
+      ? (props.effect as HostNode)
+      : null;
+
   if (tag === "rectangle") {
+    const cssColor = parseRsgColor(props.color as string | number | null | undefined);
     el.style.backgroundColor = cssColor ?? "#ffffff";
+    applyEffectStyles(el, effectProp, el.ownerDocument);
+  } else if (tag === "poster") {
+    syncPosterNode(node, context.pkgBaseUrl, context.dispatchFieldChange);
+    applyEffectStyles(el, effectProp, el.ownerDocument);
   } else if (isLabel) {
-    if (cssColor) {
-      el.style.color = cssColor;
-    }
-    el.textContent = typeof props.text === "string" ? props.text : "";
+    syncTextTypography(el, props, context.pkgBaseUrl);
+    syncLabelAlignment(el, props);
+    const span = getOrCreateLabelSpan(el);
+    span.textContent = typeof props.text === "string" ? props.text : "";
 
-    const horizAlign = typeof props.horizAlign === "string" ? props.horizAlign : "left";
-    const vertAlign = typeof props.vertAlign === "string" ? props.vertAlign : "top";
-    el.style.display = "flex";
-    el.style.justifyContent =
-      horizAlign === "center" ? "center" : horizAlign === "right" ? "flex-end" : "flex-start";
-    el.style.alignItems =
-      vertAlign === "center" ? "center" : vertAlign === "bottom" ? "flex-end" : "flex-start";
-    el.style.textAlign = horizAlign === "center" ? "center" : horizAlign === "right" ? "right" : "left";
+    const hasExplicitWidth = typeof width === "number" && width > 0;
+    const wrap = props.wrap === true;
+    const lineLimit =
+      typeof props.maxLines === "number" && props.maxLines > 0
+        ? props.maxLines
+        : typeof props.numLines === "number" && props.numLines > 0
+          ? props.numLines
+          : 0;
 
-    if (props.wrap === true) {
-      el.style.whiteSpace = "pre-wrap";
-      el.style.wordBreak = "break-word";
+    if (wrap) {
+      span.style.whiteSpace = "pre-wrap";
+      span.style.overflowWrap = "break-word";
+      span.style.width = hasExplicitWidth ? "100%" : "auto";
+      span.style.maxWidth = hasExplicitWidth ? "100%" : "none";
+      if (lineLimit > 0) {
+        span.dataset.rsgMaxLines = String(lineLimit);
+        span.style.display = "-webkit-box";
+        span.style.setProperty("-webkit-box-orient", "vertical");
+        span.style.setProperty("-webkit-line-clamp", String(lineLimit));
+        span.style.overflow = "hidden";
+        span.style.textOverflow = "ellipsis";
+      } else {
+        delete span.dataset.rsgMaxLines;
+        span.style.display = "block";
+        span.style.removeProperty("-webkit-box-orient");
+        span.style.removeProperty("-webkit-line-clamp");
+        span.style.overflow = height && height > 0 ? "hidden" : "visible";
+        span.style.textOverflow = "";
+      }
     } else {
-      el.style.whiteSpace = "pre";
+      delete span.dataset.rsgMaxLines;
+      span.style.display = "block";
+      span.style.whiteSpace = "pre";
+      span.style.removeProperty("-webkit-box-orient");
+      span.style.removeProperty("-webkit-line-clamp");
+      if (hasExplicitWidth) {
+        span.style.maxWidth = "100%";
+        span.style.overflow = "hidden";
+        span.style.textOverflow = "ellipsis";
+      } else {
+        span.style.maxWidth = "none";
+        span.style.overflow = "visible";
+        span.style.textOverflow = "";
+      }
     }
+  } else if (isScrollingLabel) {
+    syncTextTypography(el, props, context.pkgBaseUrl);
+    syncLabelAlignment(el, props);
+    const span = getOrCreateLabelSpan(el);
+    span.textContent = typeof props.text === "string" ? props.text : "";
+    syncScrollingLabel(el, span, props);
+  } else if (effectProp) {
+    applyEffectStyles(el, effectProp, el.ownerDocument);
   }
 }

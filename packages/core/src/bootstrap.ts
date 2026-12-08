@@ -17,6 +17,8 @@ export interface MountRsgAppOptions {
   container: HTMLElement;
   stage?: StageOptions;
   runtime?: RuntimeShimOptions;
+  pkgBaseUrl?: string;
+  onModalOpenChange?: (isOpen: boolean) => void;
 }
 
 export interface MountedRsgApp {
@@ -24,6 +26,7 @@ export interface MountedRsgApp {
   stage: StageHandle;
   host: DomTreeHost;
   awaitTransaction: () => Promise<void>;
+  isModalOpen: () => boolean;
   dispose: () => void;
 }
 
@@ -41,7 +44,11 @@ export function mountRsgApp(
   const outgoingSDApi = makeStructuredDataHandler();
 
   const stage = createStage(options.container, options.stage);
-  const host = createDomTreeHost(stage.root, incomingSDApi, outgoingSDApi);
+  const host = createDomTreeHost(stage.root, incomingSDApi, outgoingSDApi, {
+    stage: stage.stage,
+    pkgBaseUrl: options.pkgBaseUrl,
+    onModalOpenChange: options.onModalOpenChange,
+  });
 
   let active = true;
   registerPreCommitHook(() => {
@@ -68,12 +75,14 @@ export function mountRsgApp(
     stage,
     host,
     awaitTransaction: transactionApi.awaitTransaction,
+    isModalOpen: () => host.isModalOpen(),
     dispose: () => {
       if (!active) {
         return;
       }
       active = false;
       disposeSolid();
+      host.dispose();
       stage.destroy();
     },
   };

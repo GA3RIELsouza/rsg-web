@@ -17,11 +17,26 @@ export interface StageHandle {
   destroy: () => void;
 }
 
+const styledDocs = new WeakSet<Document>();
+
+function ensureStageStylesheet(doc: Document): void {
+  if (styledDocs.has(doc)) {
+    return;
+  }
+  styledDocs.add(doc);
+  const style = doc.createElement("style");
+  style.dataset.rsgStageStyles = "";
+  // SceneGraph visible=false hides the entire subtree; CSS visibility:hidden allows visible descendants to leak through.
+  style.textContent = `[data-rsg-visible="false"] { display: none !important; }\n`;
+  (doc.head ?? doc.documentElement).appendChild(style);
+}
+
 export function createStage(container: HTMLElement, options: StageOptions = {}): StageHandle {
   const width = options.width ?? DEFAULT_STAGE_WIDTH;
   const height = options.height ?? DEFAULT_STAGE_HEIGHT;
   const backgroundColor = options.backgroundColor ?? "#000000";
   const doc = container.ownerDocument;
+  ensureStageStylesheet(doc);
 
   const wrapper = doc.createElement("div");
   wrapper.dataset.rsgStageWrapper = "";
