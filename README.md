@@ -80,7 +80,7 @@ To update Playwright golden 1920×1080 snapshots after intentional visual change
 
 ## Roadmap
 
-See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–6 complete; preparing `v0.1.0` public launch).
+See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–6 complete; Phase 7 complete developer experience & real-app onboarding next before `v0.1.0`).
 
 ## License
 
