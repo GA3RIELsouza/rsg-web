@@ -1,0 +1,27 @@
+{
+  "name": "@rsg-web/example-hello-rsg",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@roku-sdk/common": "2.20.0",
+    "@roku-sdk/components": "2.20.0",
+    "@roku-sdk/interfaces": "2.20.0",
+    "@roku-sdk/navigation": "2.20.0",
+    "@roku-sdk/rsg-ts": "2.20.0",
+    "@roku-sdk/runtime": "2.20.0",
+    "@roku-sdk/solid": "2.20.0",
+    "@rsg-web/core": "workspace:*",
+    "solid-js": "^1.9.17"
+  },
+  "devDependencies": {
+    "@rsg-web/vite-plugin": "workspace:*",
+    "vite": "^8.4.2"
+  }
+}

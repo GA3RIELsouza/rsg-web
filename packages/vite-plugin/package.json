@@ -1,0 +1,34 @@
+{
+  "name": "@rsg-web/vite-plugin",
+  "version": "0.1.0",
+  "description": "Vite plugin for compiling RSG 2.0 SolidJS universal JSX applications for browser preview",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@babel/core": "^7.29.17",
+    "@babel/preset-typescript": "^7.29.17",
+    "babel-preset-solid": "^1.9.19"
+  },
+  "peerDependencies": {
+    "vite": "^6.0.0 || ^7.0.0 || ^8.0.0"
+  },
+  "devDependencies": {
+    "@types/babel__core": "^7.20.5",
+    "vite": "^8.4.2"
+  }
+}

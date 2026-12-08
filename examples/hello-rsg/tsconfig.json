@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["@roku-sdk/interfaces/global"],
+    "jsx": "preserve",
+    "jsxImportSource": "@roku-sdk/solid",
+    "noEmit": true
+  },
+  "files": [
+    "node_modules/@roku-sdk/rsg-ts/src/types/sg-jsx.d.ts",
+    "node_modules/@roku-sdk/rsg-ts/src/types/xml.d.ts"
+  ],
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

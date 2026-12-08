@@ -1,0 +1,41 @@
+{
+  "name": "@rsg-web/core",
+  "version": "0.1.0",
+  "description": "Browser DOM renderer and runtime harness for RSG 2.0 SolidJS TypeScript applications",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./shims": {
+      "types": "./dist/runtime/autoInstall.d.ts",
+      "import": "./dist/runtime/autoInstall.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@roku-sdk/ts-core": "2.20.0"
+  },
+  "peerDependencies": {
+    "@roku-sdk/common": "2.20.0",
+    "@roku-sdk/interfaces": "2.20.0",
+    "@roku-sdk/solid": "2.20.0",
+    "solid-js": "^1.9.17"
+  },
+  "devDependencies": {
+    "@roku-sdk/common": "2.20.0",
+    "@roku-sdk/interfaces": "2.20.0",
+    "@roku-sdk/solid": "2.20.0",
+    "solid-js": "^1.9.17"
+  }
+}

@@ -1,0 +1,312 @@
+import {
+  GraphicsPlatform,
+  installRokuCompat,
+  RuntimeInterfaces,
+  type AppInfo,
+  type DeviceInfo,
+  type LoggerAPI,
+  type LoggerRef,
+  type Registry,
+  type RegistrySection,
+} from "@roku-sdk/interfaces";
+
+export interface RuntimeShimOptions {
+  deviceInfo?: Partial<DeviceInfo>;
+  appInfo?: Partial<AppInfo>;
+  features?: Record<string, boolean>;
+  registryPrefix?: string;
+  singletons?: Record<string, unknown>;
+}
+
+const DEFAULT_REGISTRY_PREFIX = "rsg-web:registry:";
+
+export const LOG_LEVEL = {
+  TRACE: 0,
+  DEBUG: 1,
+  INFO: 2,
+  WARN: 3,
+  ERROR: 4,
+} as const;
+
+export const UI_RESOLUTION_NAME = {
+  SD: 0,
+  HD: 1,
+  FHD: 2,
+} as const;
+
+export const MEMORY_LEVEL = {
+  NORMAL: 0,
+  LOW: 1,
+  CRITICAL: 2,
+} as const;
+
+function createLoggerApiShim(): LoggerAPI {
+  const sources = new WeakMap<LoggerRef, string>();
+
+  return {
+    apiVersion: 1,
+    getLoggerRef: (logSource: string): LoggerRef => {
+      const ref: LoggerRef = {};
+      sources.set(ref, logSource);
+      return ref;
+    },
+    logDevConsole: (loggerRef, level, message, logSourceSuffix) => {
+      const base = sources.get(loggerRef) ?? "rsg";
+      const tag = logSourceSuffix ? `${base}.${logSourceSuffix}` : base;
+      const line = `[${tag}] ${message}`;
+      if (level >= LOG_LEVEL.ERROR) {
+        console.error(line);
+      } else if (level >= LOG_LEVEL.WARN) {
+        console.warn(line);
+      } else if (level >= LOG_LEVEL.INFO) {
+        console.info(line);
+      } else {
+        console.debug(line);
+      }
+    },
+    setCurrentLogLevelUpdateHandler: () => {},
+    setLogSourceFilterUpdateHandler: () => {},
+  };
+}
+
+function createStorageAdapter(prefix: string): {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+  removeItem: (key: string) => void;
+  keys: () => string[];
+} {
+  try {
+    if (typeof globalThis.localStorage !== "undefined") {
+      const probe = `${prefix}__probe__`;
+      globalThis.localStorage.setItem(probe, "1");
+      globalThis.localStorage.removeItem(probe);
+      return {
+        getItem: (key) => globalThis.localStorage.getItem(`${prefix}${key}`),
+        setItem: (key, value) => globalThis.localStorage.setItem(`${prefix}${key}`, value),
+        removeItem: (key) => globalThis.localStorage.removeItem(`${prefix}${key}`),
+        keys: () => {
+          const out: string[] = [];
+          for (let i = 0; i < globalThis.localStorage.length; i++) {
+            const k = globalThis.localStorage.key(i);
+            if (k && k.startsWith(prefix)) {
+              out.push(k.slice(prefix.length));
+            }
+          }
+          return out;
+        },
+      };
+    }
+  } catch {
+    // Fall back to in-memory storage when localStorage is unavailable or restricted.
+  }
+
+  const memory = new Map<string, string>();
+  return {
+    getItem: (key) => memory.get(key) ?? null,
+    setItem: (key, value) => {
+      memory.set(key, value);
+    },
+    removeItem: (key) => {
+      memory.delete(key);
+    },
+    keys: () => Array.from(memory.keys()),
+  };
+}
+
+function createRegistryShim(prefix: string): Registry {
+  const storage = createStorageAdapter(prefix);
+  const sectionCache = new Map<string, RegistrySection>();
+
+  const makeKey = (section: string, key: string) => `${section}::${key}`;
+
+  const getOrCreateSection = (name: string): RegistrySection => {
+    const existing = sectionCache.get(name);
+    if (existing) {
+      return existing;
+    }
+
+    const sectionPrefix = `${name}::`;
+    const section: RegistrySection = {
+      name,
+      read: (key) => storage.getItem(makeKey(name, key)),
+      readMulti: (keys) => {
+        const result: Record<string, string | null> = {};
+        for (const key of keys) {
+          result[key] = storage.getItem(makeKey(name, key));
+        }
+        return result;
+      },
+      write: (key, value) => {
+        storage.setItem(makeKey(name, key), value);
+        return true;
+      },
+      writeMulti: (data) => {
+        for (const [key, value] of Object.entries(data)) {
+          storage.setItem(makeKey(name, key), value);
+        }
+        return true;
+      },
+      delete: (key) => {
+        const fullKey = makeKey(name, key);
+        const existed = storage.getItem(fullKey) !== null;
+        storage.removeItem(fullKey);
+        return existed;
+      },
+      exists: (key) => storage.getItem(makeKey(name, key)) !== null,
+      getKeyList: () =>
+        storage
+          .keys()
+          .filter((k) => k.startsWith(sectionPrefix))
+          .map((k) => k.slice(sectionPrefix.length)),
+    };
+
+    sectionCache.set(name, section);
+    return section;
+  };
+
+  return {
+    apiVersion: 1,
+    create: getOrCreateSection,
+    get: getOrCreateSection,
+    getSectionList: () => {
+      const names = new Set<string>(sectionCache.keys());
+      for (const k of storage.keys()) {
+        const sep = k.indexOf("::");
+        if (sep !== -1) {
+          names.add(k.slice(0, sep));
+        }
+      }
+      return Array.from(names).map(getOrCreateSection);
+    },
+    delete: (sectionName) => {
+      const sectionPrefix = `${sectionName}::`;
+      const keys = storage.keys().filter((k) => k.startsWith(sectionPrefix));
+      for (const k of keys) {
+        storage.removeItem(k);
+      }
+      sectionCache.delete(sectionName);
+      return keys.length > 0;
+    },
+    flush: async () => true,
+    getSpaceAvailable: async () => 16 * 1024,
+  };
+}
+
+function createDeviceInfoShim(overrides: Partial<DeviceInfo> = {}): DeviceInfo {
+  const noop = () => {};
+  return {
+    apiVersion: 0,
+    model: "RSG-WEB-FHD",
+    modelDisplayName: "RSG Web Preview (1080p)",
+    modelType: "STB",
+    modelDetails: { vendorName: "rsg-web" },
+    channelClientId: "00000000-0000-4000-8000-000000000001",
+    userCountryCode: "US",
+    currentLocale: "en_US",
+    rida: "00000000-0000-4000-8000-000000000000",
+    isRidaDisabled: true,
+    osVersion: {
+      major: "16",
+      minor: "0",
+      revision: "0",
+      build: "0000",
+    },
+    timezone: "UTC",
+    isAutoSignOutMode: false,
+    videoMode: "1080p",
+    graphicsPlatform: GraphicsPlatform.OpenGL,
+    getRandomUUID: () =>
+      typeof globalThis.crypto?.randomUUID === "function"
+        ? globalThis.crypto.randomUUID()
+        : "00000000-0000-4000-8000-000000000000",
+    setUIResolutionChangeHandler: noop,
+    setScreensaverExitedHandler: noop,
+    setLinkStatusHandler: noop,
+    setLowGeneralMemoryHandler: noop,
+    setInternetStatusHandler: noop,
+    ...overrides,
+  };
+}
+
+function createAppInfoShim(overrides: Partial<AppInfo> = {}): AppInfo {
+  return {
+    apiVersion: 0,
+    id: "dev",
+    devId: "rsg-web-dev",
+    version: "0.1.0",
+    title: "RSG Web Preview",
+    subtitle: "",
+    isDev: true,
+    getManifestValue: () => null,
+    ...overrides,
+  };
+}
+
+let shimsInstalled = false;
+
+export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
+  installRokuCompat();
+
+  const features = options.features ?? {};
+  const registry = createRegistryShim(options.registryPrefix ?? DEFAULT_REGISTRY_PREFIX);
+  const deviceInfo = createDeviceInfoShim(options.deviceInfo);
+  const appInfo = createAppInfoShim(options.appInfo);
+  const loggerApi = createLoggerApiShim();
+
+  const singletons: Record<string, unknown> = {
+    [RuntimeInterfaces.LoggerAPI]: loggerApi,
+    [RuntimeInterfaces.Registry]: registry,
+    [RuntimeInterfaces.DeviceInfo]: deviceInfo,
+    [RuntimeInterfaces.AppInfo]: appInfo,
+    ...options.singletons,
+  };
+
+  const getRuntimeSingletonSync = (key: string): unknown => {
+    if (key in singletons) {
+      return singletons[key];
+    }
+    throw new Error(`[rsg-web] Runtime singleton "${key}" is not implemented yet.`);
+  };
+
+  const getRuntimeSingleton = async (key: string): Promise<unknown> => {
+    return getRuntimeSingletonSync(key);
+  };
+
+  const rokuGlobal = (globalThis as unknown as { roku: Record<string, unknown> }).roku;
+  rokuGlobal.getRuntimeSingleton = getRuntimeSingleton;
+  rokuGlobal.getRuntimeSingletonSync = getRuntimeSingletonSync;
+  rokuGlobal.hasFeature = (key: string): boolean => Boolean(features[key]);
+  rokuGlobal.LogLevel = LOG_LEVEL;
+  rokuGlobal.UIResolutionName = UI_RESOLUTION_NAME;
+  rokuGlobal.MemoryLevel = MEMORY_LEVEL;
+  rokuGlobal.perfetto = rokuGlobal.perfetto ?? {
+    flowEvent: () => {},
+    beginEvent: () => {},
+    endEvent: () => {},
+    instantEvent: () => {},
+  };
+  rokuGlobal.crypto = rokuGlobal.crypto ?? {
+    getRandomBytes: (length: number): ArrayBuffer => {
+      const bytes = new Uint8Array(length);
+      globalThis.crypto?.getRandomValues?.(bytes);
+      return bytes.buffer;
+    },
+  };
+
+  // @roku-sdk/solid's `development` entry reads HermesInternal for signal trace labels.
+  const g = globalThis as unknown as Record<string, unknown>;
+  if (typeof g.HermesInternal === "undefined") {
+    g.HermesInternal = {
+      getCallStack: () => new Error().stack ?? "",
+      getFunctionLocation: () => ({ lineNumber: 0, columnNumber: 0 }),
+    };
+  }
+
+  shimsInstalled = true;
+}
+
+export function ensureRuntimeShims(): void {
+  if (!shimsInstalled) {
+    installRuntimeShims();
+  }
+}

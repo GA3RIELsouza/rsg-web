@@ -1,0 +1,107 @@
+export const DEFAULT_STAGE_WIDTH = 1920;
+export const DEFAULT_STAGE_HEIGHT = 1080;
+
+export interface StageOptions {
+  width?: number;
+  height?: number;
+  backgroundColor?: string;
+}
+
+export interface StageHandle {
+  wrapper: HTMLDivElement;
+  stage: HTMLDivElement;
+  root: HTMLDivElement;
+  width: number;
+  height: number;
+  updateScale: () => number;
+  destroy: () => void;
+}
+
+export function createStage(container: HTMLElement, options: StageOptions = {}): StageHandle {
+  const width = options.width ?? DEFAULT_STAGE_WIDTH;
+  const height = options.height ?? DEFAULT_STAGE_HEIGHT;
+  const backgroundColor = options.backgroundColor ?? "#000000";
+  const doc = container.ownerDocument;
+
+  const wrapper = doc.createElement("div");
+  wrapper.dataset.rsgStageWrapper = "";
+  Object.assign(wrapper.style, {
+    position: "relative",
+    width: "100%",
+    height: "100%",
+    overflow: "hidden",
+    backgroundColor: "#0a0a0c",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  });
+
+  const viewport = doc.createElement("div");
+  viewport.dataset.rsgStageViewport = "";
+  Object.assign(viewport.style, {
+    position: "relative",
+    overflow: "hidden",
+    backgroundColor,
+    boxShadow: "0 20px 60px rgba(0, 0, 0, 0.55)",
+  });
+
+  const stage = doc.createElement("div");
+  stage.dataset.rsgStage = `${width}x${height}`;
+  Object.assign(stage.style, {
+    position: "relative",
+    width: `${width}px`,
+    height: `${height}px`,
+    overflow: "hidden",
+    transformOrigin: "top left",
+    backgroundColor,
+    color: "#ffffff",
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+    userSelect: "none",
+  });
+
+  const root = doc.createElement("div");
+  root.dataset.rsgNode = "anchor";
+  Object.assign(root.style, {
+    position: "absolute",
+    inset: "0",
+  });
+
+  stage.appendChild(root);
+  viewport.appendChild(stage);
+  wrapper.appendChild(viewport);
+  container.appendChild(wrapper);
+
+  const updateScale = (): number => {
+    const rect = wrapper.getBoundingClientRect();
+    const availableW = rect.width || width;
+    const availableH = rect.height || height;
+    const scale = Math.min(availableW / width, availableH / height);
+    viewport.style.width = `${Math.round(width * scale)}px`;
+    viewport.style.height = `${Math.round(height * scale)}px`;
+    stage.style.transform = `scale(${scale})`;
+    return scale;
+  };
+
+  let resizeObserver: ResizeObserver | undefined;
+  if (typeof ResizeObserver !== "undefined") {
+    resizeObserver = new ResizeObserver(() => {
+      updateScale();
+    });
+    resizeObserver.observe(wrapper);
+  }
+
+  updateScale();
+
+  return {
+    wrapper,
+    stage,
+    root,
+    width,
+    height,
+    updateScale,
+    destroy: () => {
+      resizeObserver?.disconnect();
+      wrapper.remove();
+    },
+  };
+}
