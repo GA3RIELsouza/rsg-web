@@ -74,34 +74,32 @@ Goal: Make the opt-in localhost ECP bridge 100% drop-in compatible at the HTTP h
 - [x] Localhost-only hardware-compatible screenshot capture parity (`POST /plugin_inspect` + `GET /pkgs/dev.jpg` / `GET /pkgs/dev.png` with Canvas JPEG/PNG rasterization + SVG fallback, plus `/__rsg_ecp/screenshot`) without colliding with strict `:8060` `/query/*` `404` rules
 - [x] Wire-format parity test suite verifying exact status codes, headers, XML element/attribute schemas, unknown-route `404` handling, and loopback `403` enforcement
 
-## Phase 7 — Complete Developer Experience & Real-App Onboarding (Next Priority)
+## Phase 7 — Real-App Onboarding, HMR & Runtime Resilience (Next Priority)
 
-Goal: Deliver a complete, frictionless day-to-day DX for dropping `rsg-web` into real-world RSG 2.0 production repositories — from zero-config startup and fast HMR to deep focus/registry/media debugging, graceful error handling, and consumer test utilities.
-
-### Real-App Zero-Config & CLI (`@rsg-web/vite-plugin`)
+Goal: Make dropping `rsg-web` into any real-world RSG 2.0 repository work cleanly out of the box with fast HMR, readable error recovery, and zero-hack runtime/CLI defaults.
 
 - [ ] Automatic `manifest` parsing (`title`, `major_version`/`minor_version`/`build_version`, `ui_resolutions`, custom keys, and `mm_icon_focus_hd`/`fhd` for `/query/icon/dev`) wired into `AppInfo` and `AppInfo.getManifestValue()` in both `rsgWebPlugin` and `rsg-web preview`
-- [ ] Dedicated localhost-only ECP HTTP port option (`--ecp-port 8060` / `ecp: { port: 8060 }`) backed by `createEcpMiddleware`, so existing `:8060` automation scripts target `127.0.0.1:8060` without port changes
 - [ ] `tsconfig.json` `paths` / `baseUrl` resolution in `rsg-web preview` (plus `--resolution 720p|1080p` and `--title` CLI flags) so production repos with path aliases run with zero custom Vite config
-- [ ] End-to-end deep-link & input plumbing in `rsg-web preview`: forward URL query params, `POST /launch/dev?...`, and `POST /input?...` into the mounted app root (`launchParams` / `inputParams`) and `Input` runtime events
+- [ ] Dedicated localhost-only ECP HTTP port option (`--ecp-port 8060` / `ecp: { port: 8060 }`) backed by `createEcpMiddleware`, plus end-to-end deep-link & input plumbing (`URL` query params, `POST /launch/dev?...`, and `POST /input?...` wired into the mounted app root and `Input` runtime events)
+- [ ] Clean-room runtime singleton coverage: add safe shims for commonly accessed runtime singletons (`Input`, `SignalBeacon`, `AppManager`, read-only `ChannelStore` stub) with actionable diagnostic messages when an unsupported singleton is requested
+- [ ] In-stage Error Overlay & SolidJS error boundary in `mountRsgApp`: catch render, effect, and runtime errors and render readable stack traces with a retry/reload control over the stage instead of failing silently to a blank black screen
+- [ ] Clean HMR remounting (`import.meta.hot` dispose/remount in `rsg-web preview` and a reusable helper for custom entries) that preserves Dev HUD state (open drawer, resolution, device profile, focus-bounds overlay) across `.tsx` edits without full page reloads
 
-### Dev HUD Debugging Suite (`@rsg-web/core`)
+## Phase 8 — Dev HUD Debugging Suite
 
-- [ ] Focus & Input Debugger panel in `attachDevHud`: live `focusActive` indicator, current `handledKeys` map, focused ancestor chain, and a timestamped remote key-event log (handled vs blocked vs unhandled)
-- [ ] Registry Inspector (`rsg-web:registry:*`): view sections/keys, live-edit values, add/delete entries, and clear individual sections or the full registry directly from the HUD
-- [ ] Node Inspector upgrades: display `HostNode.runtimeFields` (Poster `loadStatus` / bitmap dimensions, Video/Audio `state` / `position` / `duration`), tree search/filter by tag/id/text, and quick actions (toggle `visible`, copy node path)
+Goal: Turn the collapsible Dev HUD into a full local TV debugger for diagnosing D-pad focus issues, persistent registry state, media playback, and SceneGraph trees.
+
 - [ ] Keyboard bridge input safety & discoverability: ignore desktop shortcut interception in `createKeyboardFocusBridge` when focus is inside `<input>`, `<textarea>`, `<select>`, or `[contenteditable]` elements, and add a desktop-to-remote shortcut cheat sheet in the HUD
+- [ ] Focus & Input Debugger panel in `attachDevHud`: live `focusActive` indicator, current `handledKeys` map, focused ancestor chain, and a timestamped remote key-event stream (showing handled vs blocked by `focusActive` vs unhandled by `handledKeys`)
+- [ ] Registry Inspector (`rsg-web:registry:*`): browse sections/keys, live-edit values, add/delete entries, and clear individual sections or the full registry directly from the HUD
+- [ ] Node Inspector upgrades: display `HostNode.runtimeFields` (Poster `loadStatus` / bitmap dimensions, Video/Audio `state` / `position` / `duration`), live SceneGraph tree search/filter by tag/id/text, and quick actions (toggle `visible`, copy node path)
 
-### Fast Iteration, Resilience & Runtime Completeness
+## Phase 9 — Consumer Testing Utilities & Onboarding Docs
 
-- [ ] Clean HMR remounting (`import.meta.hot` dispose/remount in `rsg-web preview` and a reusable helper for custom entries) that preserves HUD state (open drawer, resolution, device profile, focus-bounds overlay) across `.tsx` edits without full page reloads
-- [ ] In-stage Error Overlay & SolidJS error boundary in `mountRsgApp`: catch render, effect, and runtime errors and render readable stack traces with a retry/reload control over the stage instead of a blank black screen
-- [ ] Clean-room runtime singleton coverage: add safe shims for commonly accessed runtime singletons (`Input`, `SignalBeacon`, `AppManager`, read-only `ChannelStore` stub) with clear diagnostic messages when an unsupported singleton is requested
+Goal: Make automated unit/visual testing and team adoption in external RSG 2.0 repositories straightforward and well-documented before tagging `v0.1.0`.
 
-### Consumer Testing DX & Onboarding Guides
-
-- [ ] Consumer testing helpers (`@rsg-web/core/testing`: `renderRsg`, `pressRemoteKey`, `findByRsgId`, `findByRsgText`, `waitForTransaction`) for writing fast Vitest (`happy-dom`) tests in external RSG 2.0 apps
-- [ ] Complete onboarding documentation (`docs/existing-app.md`, `docs/testing.md`, `docs/ecp.md`): step-by-step guides for adopting `rsg-web` in an existing RSG 2.0 repo (`manifest`, `pkg:/` assets, custom fonts, CORS proxy for live APIs, ECP automation, and Vitest + Playwright visual testing)
+- [ ] Export `@rsg-web/core/testing` public subpath (`renderRsg`, `pressRemoteKey`, `findByRsgId`, `findByRsgText`, `waitForTransaction`) with full TypeScript types and Vitest (`happy-dom`) coverage
+- [ ] Dedicated onboarding & workflow documentation (`docs/existing-app.md`, `docs/testing.md`, `docs/ecp.md`): end-to-end guides covering `manifest`, `pkg:/` assets, custom fonts, CORS proxy for live APIs, ECP automation, and Vitest + Playwright visual regression setup
 
 ## Release — `v0.1.0` Public Launch
 
