@@ -44,3 +44,26 @@ Goal: Production-grade text measurement, ecosystem package verification, automat
 - [x] Verification suite against `@roku-sdk/flex-grid` and `@roku-sdk/slideshow` (including custom tween metadata controllers, pooled node reparenting, and `__SIGNAL__` / `optimizeDeps` plugin support)
 - [x] Automated Playwright visual regression harness for golden 1920×1080 snapshots (`pnpm test:visual` + clean-room showcase & dialog scenes)
 - [x] CI pipeline (`.github/workflows/ci.yml`), tag release workflow (`.github/workflows/release.yml`), `CHANGELOG.md`, and npm publish metadata for `@rsg-web/core` and `@rsg-web/vite-plugin`
+
+## Phase 4 — Remaining Primitives & Visual Ecosystem Coverage
+
+Goal: Complete the remaining UI primitives used across production RSG 2.0 apps and make cross-OS Playwright visual coverage rock-solid.
+
+- [ ] `<MultiStyleLabel>` (`drawingStyles` markup tag parsing, per-span font/color styling, wrapping & alignment)
+- [ ] `<BusySpinner>` / `<BlendedBusySpinner>` (rotating poster/indicator animation & visibility/control lifecycle) and `<ScrollableText>` (vertical scroll offset, clipping, and D-pad up/down scrolling)
+- [ ] Non-DRM `<Video>` preview surface (HTML5 `<video>` + clean-room placeholder mode emitting `state`, `position`, `duration`, `control` lifecycle)
+- [ ] Interactive `?scene=grid` (`@roku-sdk/flex-grid`, including clipping, smooth scroll & zoom-focus) and `?scene=slideshow` (`@roku-sdk/slideshow`, with chevrons & dot indicators) routes in `examples/hello-rsg` + Playwright visual regression coverage
+- [ ] Clean-room bundled SIL OFL font in `examples/hello-rsg` visual harness for OS-independent Windows/macOS/Linux CI golden snapshots (tightening `maxDiffPixelRatio`)
+
+## Phase 5 — DevEx, HUD Upgrades & ECP-Compatible Local Control Bridge
+
+Goal: Best-in-class local development workflow and `curl`/automation interoperability before cutting `v0.1.0`.
+
+- [ ] Opt-in, localhost-only **ECP-compatible HTTP control middleware** in `@rsg-web/vite-plugin` (clean-room protocol bridge using neutral `rsg-web` identifiers): `POST /keypress/:key`, `POST /keydown/:key`, `POST /keyup/:key`, `POST /launch/dev` (deep-link query params), `GET /query/device-info`, `GET /query/active-app`, `GET /query/scenegraph`, and stage screenshot capture hook via browser relay
+- [ ] Dev HUD upgrades: click-to-inspect stage node picker, `720p` HD vs `1080p` FHD resolution switcher, and live transaction/commit counter
+- [ ] Zero-config local preview starter / CLI (`rsg-web preview`) for existing RSG 2.0 repositories
+
+## Release — `v0.1.0` Public Launch
+
+- [ ] Verify green GitHub Actions across Node 20/22 + Ubuntu Playwright visual regression
+- [ ] Final API, README, and `CHANGELOG.md` audit, then tag `v0.1.0` to publish `@rsg-web/core` and `@rsg-web/vite-plugin` to npm
