@@ -101,7 +101,41 @@ Goal: Make automated unit/visual testing and team adoption in external RSG 2.0 r
 - [x] Export `@rsg-web/core/testing` public subpath (`renderRsg`, `pressRemoteKey`, `findByRsgId`, `queryByRsgId`, `findByRsgText`, `queryByRsgText`, `findAllByRsgText`, `queryAllByRsgText`, `waitForTransaction`, `cleanupRsg`) with full TypeScript types and Vitest (`happy-dom`) coverage
 - [x] Dedicated onboarding & workflow documentation (`docs/existing-app.md`, `docs/testing.md`, `docs/ecp.md`): end-to-end guides covering `manifest`, `pkg:/` assets, custom fonts, CORS proxy for live APIs, ECP automation, and Vitest + Playwright visual regression setup
 
-## Release — `v0.1.0` Public Launch (Next Priority)
+## Phase 10 — Packaging, Type Declarations & Entrypoint Hardening (Next Priority)
+
+Goal: Eliminate first-run consumer paper cuts across TypeScript virtual module types, CLI execution/discovery, and npm package publishing hygiene.
+
+- [ ] Ship ambient TypeScript declarations for `virtual:rsg-web/manifest` (exported from `@rsg-web/vite-plugin`) so strict TypeScript consumers import manifest metadata with zero `TS2307` errors
+- [ ] Replace the silent blank screen in `rsg-web preview` when an entry file lacks a `default` or `App` export with an actionable in-stage Error Overlay diagnostic (explaining how to export a root component or pass `--entry <path>`)
+- [ ] Harden `packages/vite-plugin/src/cli.ts` direct-execution detection using `fs.realpathSync` + `pathToFileURL` so symlinked and Windows `.cmd`/`.ps1` shims execute reliably
+- [ ] Bundle `LICENSE` inside published `@rsg-web/core` and `@rsg-web/vite-plugin` npm tarballs and verify tarball file lists via `pnpm pack --dry-run`
+
+## Phase 11 — Runtime Diagnostics, Unknown-Node Warnings & Asset Visibility
+
+Goal: Make missing `pkg:/` assets, unsupported SceneGraph tags, and unsupported runtime singletons immediately visible instead of failing silently.
+
+- [ ] Collect structured runtime diagnostics on `DomTreeHost` and runtime shims: unimplemented/unknown SceneGraph node tags, failed `<Poster>` image loads, failed `<Font>` loads, and unsupported `getRuntimeSingletonSync` requests (with deduplicated counts and node/URI metadata)
+- [ ] Surface a live **Diagnostics / Warnings** badge and filterable list inside the Dev HUD (plus optional console warnings), with click-to-inspect navigation straight to the offending SceneGraph node
+- [ ] Add Vitest coverage for diagnostic recording, deduplication, click-to-inspect linking, and clean disposal
+
+## Phase 12 — TV Ergonomics: Safe-Area Guides, In-HUD Deep-Link/Input & Key Repeat
+
+Goal: Deliver day-to-day TV UI development controls directly inside the Dev HUD and realistic remote hold/repeat behavior.
+
+- [ ] Add toggleable TV overscan **Safe-Area Guides** (`90%` Title-Safe and `93%` Action-Safe dashed overlays scaled to `1920×1080` / `1280×720`, persisted in HUD state across HMR and off by default so Playwright golden snapshots remain pixel-identical)
+- [ ] Add an in-HUD **Deep-Link & Input Tester** (key/value pairs with **Send Launch** and **Send Input** actions wired to `dispatchRuntimeLaunchParams` / `dispatchRuntimeInput` and preview root props) so developers can test deep links without `--ecp` or `curl`
+- [ ] Add a one-click **Save PNG Screenshot** action inside the Dev HUD (backed by Canvas rasterization with clean-room SVG fallback)
+- [ ] Support realistic remote key-repeat / hold behavior in `createKeyboardFocusBridge` (`KeyboardEvent.repeat` handling) and press-and-hold repeat on HUD virtual remote D-pad buttons
+
+## Phase 13 — Consumer Scaffolding (`rsg-web init`) & Custom Preview CSS
+
+Goal: Remove the manual setup cliff between zero-config `rsg-web preview` and a full custom Vite + Vitest + Playwright workflow.
+
+- [ ] Add `--css <path>` flag to `rsg-web preview` to inject custom `@font-face` / global stylesheets into the virtual preview HTML without requiring a full custom `vite.config.ts`
+- [ ] Add `rsg-web init` CLI subcommand to scaffold a clean custom setup (`vite.config.ts`, `vitest.config.ts`, `preview.html`, `src/preview.tsx`, optional Playwright visual spec template) with safe non-destructive conflict checks (`--dry-run`, `--force`)
+- [ ] Update `docs/existing-app.md`, `docs/testing.md`, and package READMEs to cover `virtual:rsg-web/manifest` types, Diagnostics, Safe-Area Guides, In-HUD Deep-Link/Input testing, `--css`, and `rsg-web init`
+
+## Release — `v0.1.0` Public Launch
 
 - [ ] Verify green GitHub Actions across Node 20/22 + Ubuntu Playwright visual regression
-- [ ] Final API, README, and `CHANGELOG.md` audit, then tag `v0.1.0` to publish `@rsg-web/core` and `@rsg-web/vite-plugin` to npm
+- [ ] Consolidate `[Unreleased]` notes into `## [0.1.0]` in `CHANGELOG.md`, run final `pnpm pack --dry-run` + `Release` workflow dry-run audit, then tag `v0.1.0` to publish `@rsg-web/core` and `@rsg-web/vite-plugin` to npm
