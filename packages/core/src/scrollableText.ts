@@ -1,6 +1,10 @@
 import { resolveAssetUrl } from "./assets";
 import { parseRsgColor } from "./color";
-import { DEFAULT_SYSTEM_FONT_FAMILY, resolveFontProp } from "./fonts";
+import {
+  DEFAULT_SYSTEM_FONT_FAMILY,
+  resolveFontProp,
+  type FontLoadErrorHandler,
+} from "./fonts";
 import type { HostNode } from "./nodes";
 import { computeLabelLayout } from "./textLayout";
 
@@ -182,6 +186,7 @@ export function syncScrollableTextNode(
     pkgBaseUrl: string;
     defaultFontFamily?: string;
     onFontLoaded?: () => void;
+    onFontError?: FontLoadErrorHandler;
   }
 ): void {
   const el = node.element;
@@ -198,7 +203,8 @@ export function syncScrollableTextNode(
     doc,
     options.pkgBaseUrl,
     options.onFontLoaded,
-    defaultFontFamily
+    defaultFontFamily,
+    options.onFontError
   );
   const resolvedFont = font ?? {
     fontFamily: defaultFontFamily,

@@ -31,6 +31,15 @@ export {
 } from "./bootstrap";
 export { parseRsgColor } from "./color";
 export {
+  createDiagnosticsCollector,
+  type DiagnosticsCollector,
+  type DiagnosticsOptions,
+  type RuntimeDiagnostic,
+  type RuntimeDiagnosticCategory,
+  type RuntimeDiagnosticInput,
+  type RuntimeDiagnosticSeverity,
+} from "./diagnostics";
+export {
   createDialogManager,
   type DialogManager,
   type DialogManagerOptions,
@@ -48,6 +57,7 @@ export {
   registerFontFace,
   resolveFontProp,
   resolveSimpleLabelFont,
+  type FontLoadErrorHandler,
   type ResolvedFontStyle,
 } from "./fonts";
 export {
@@ -94,7 +104,10 @@ export {
 export {
   cleanupHostNode,
   createHostNode,
+  isKnownNodeTag,
   isMetadataTag,
+  KNOWN_NODE_TAGS,
+  KNOWN_VISUAL_NODE_TAGS,
   METADATA_NODE_TAGS,
   syncNodeStyles,
   syncNodeTransform,
@@ -102,7 +115,12 @@ export {
   type HostPropValue,
   type SyncNodeContext,
 } from "./nodes";
-export { syncPosterNode, type PosterLikeNode } from "./poster";
+export {
+  syncPosterNode,
+  type PosterAssetErrorHandler,
+  type PosterAssetErrorInfo,
+  type PosterLikeNode,
+} from "./poster";
 export {
   dispatchRuntimeInput,
   dispatchRuntimeLaunchParams,
@@ -112,6 +130,7 @@ export {
   getRuntimeDeviceInfo,
   getRuntimeRegistry,
   installRuntimeShims,
+  subscribeUnsupportedSingletons,
   updateRuntimeDeviceInfo,
   updateRuntimeResolution,
   type RuntimeAppManager,
@@ -120,6 +139,8 @@ export {
   type RuntimeDeviceInfo,
   type RuntimeDisplaySize,
   type RuntimeShimOptions,
+  type UnsupportedSingletonEvent,
+  type UnsupportedSingletonListener,
 } from "./runtime/shims";
 export {
   cleanupScrollableTextNode,

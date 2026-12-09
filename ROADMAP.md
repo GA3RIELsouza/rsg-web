@@ -110,15 +110,15 @@ Goal: Eliminate first-run consumer paper cuts across TypeScript virtual module t
 - [x] Harden `packages/vite-plugin/src/cli.ts` direct-execution detection using `fs.realpathSync` + `pathToFileURL` so symlinked and Windows `.cmd`/`.ps1` shims execute reliably
 - [x] Bundle `LICENSE` inside published `@rsg-web/core` and `@rsg-web/vite-plugin` npm tarballs and verify tarball file lists via `pnpm pack --dry-run`
 
-## Phase 11 — Runtime Diagnostics, Unknown-Node Warnings & Asset Visibility (Next Priority)
+## Phase 11 — Runtime Diagnostics, Unknown-Node Warnings & Asset Visibility (Complete)
 
 Goal: Make missing `pkg:/` assets, unsupported SceneGraph tags, and unsupported runtime singletons immediately visible instead of failing silently.
 
-- [ ] Collect structured runtime diagnostics on `DomTreeHost` and runtime shims: unimplemented/unknown SceneGraph node tags, failed `<Poster>` image loads, failed `<Font>` loads, and unsupported `getRuntimeSingletonSync` requests (with deduplicated counts and node/URI metadata)
-- [ ] Surface a live **Diagnostics / Warnings** badge and filterable list inside the Dev HUD (plus optional console warnings), with click-to-inspect navigation straight to the offending SceneGraph node
-- [ ] Add Vitest coverage for diagnostic recording, deduplication, click-to-inspect linking, and clean disposal
+- [x] Collect structured runtime diagnostics on `DomTreeHost` and runtime shims: unimplemented/unknown SceneGraph node tags, failed `<Poster>` image loads, failed `<Font>` loads, and unsupported `getRuntimeSingletonSync` requests (with deduplicated counts and node/URI metadata)
+- [x] Surface a live **Diagnostics / Warnings** badge and filterable list inside the Dev HUD (plus optional console warnings), with click-to-inspect navigation straight to the offending SceneGraph node
+- [x] Add Vitest coverage for diagnostic recording, deduplication, click-to-inspect linking, and clean disposal
 
-## Phase 12 — TV Ergonomics: Safe-Area Guides, In-HUD Deep-Link/Input & Key Repeat
+## Phase 12 — TV Ergonomics: Safe-Area Guides, In-HUD Deep-Link/Input & Key Repeat (Next Priority)
 
 Goal: Deliver day-to-day TV UI development controls directly inside the Dev HUD and realistic remote hold/repeat behavior.
 

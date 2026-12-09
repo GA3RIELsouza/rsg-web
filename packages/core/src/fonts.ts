@@ -6,6 +6,8 @@ export interface ResolvedFontStyle {
   fontWeight?: string;
 }
 
+export type FontLoadErrorHandler = (uri: string, resolvedUrl: string, error: unknown) => void;
+
 export const DEFAULT_SYSTEM_FONT_FAMILY =
   "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 
@@ -35,6 +37,7 @@ const docRegistries = new WeakMap<
   {
     styleEl: HTMLStyleElement | null;
     uriToFamily: Map<string, string>;
+    failedUrls: Map<string, unknown>;
     counter: number;
   }
 >();
@@ -42,7 +45,7 @@ const docRegistries = new WeakMap<
 function getDocRegistry(doc: Document) {
   let reg = docRegistries.get(doc);
   if (!reg) {
-    reg = { styleEl: null, uriToFamily: new Map(), counter: 0 };
+    reg = { styleEl: null, uriToFamily: new Map(), failedUrls: new Map(), counter: 0 };
     docRegistries.set(doc, reg);
   }
   return reg;
@@ -63,12 +66,16 @@ export function registerFontFace(
   uri: string,
   doc: Document,
   pkgBaseUrl = "",
-  onFontLoaded?: () => void
+  onFontLoaded?: () => void,
+  onFontError?: FontLoadErrorHandler
 ): string {
   const url = resolveAssetUrl(uri, pkgBaseUrl);
   const reg = getDocRegistry(doc);
   const existing = reg.uriToFamily.get(url);
   if (existing) {
+    if (reg.failedUrls.has(url)) {
+      onFontError?.(uri, url, reg.failedUrls.get(url));
+    }
     return existing;
   }
 
@@ -85,9 +92,14 @@ export function registerFontFace(
         .then(() => {
           onFontLoaded?.();
         })
-        .catch(() => {});
+        .catch((error) => {
+          reg.failedUrls.set(url, error);
+          onFontError?.(uri, url, error);
+        });
       registeredViaApi = true;
-    } catch {
+    } catch (error) {
+      reg.failedUrls.set(url, error);
+      onFontError?.(uri, url, error);
       registeredViaApi = false;
     }
   }
@@ -105,7 +117,8 @@ export function resolveSimpleLabelFont(
   doc: Document,
   pkgBaseUrl = "",
   onFontLoaded?: () => void,
-  defaultFontFamily = DEFAULT_SYSTEM_FONT_FAMILY
+  defaultFontFamily = DEFAULT_SYSTEM_FONT_FAMILY,
+  onFontError?: FontLoadErrorHandler
 ): ResolvedFontStyle {
   const uri = typeof fontUri === "string" ? fontUri : "";
   const explicitSize =
@@ -131,7 +144,7 @@ export function resolveSimpleLabelFont(
       fontWeight: uri.toLowerCase().includes("bold") ? "700" : "400",
     };
   }
-  const family = registerFontFace(uri, doc, pkgBaseUrl, onFontLoaded);
+  const family = registerFontFace(uri, doc, pkgBaseUrl, onFontLoaded, onFontError);
   return {
     fontFamily: `"${family}", ${fallbackFamily}`,
     fontSize: explicitSize,
@@ -144,7 +157,8 @@ export function resolveFontProp(
   doc: Document,
   pkgBaseUrl = "",
   onFontLoaded?: () => void,
-  defaultFontFamily = DEFAULT_SYSTEM_FONT_FAMILY
+  defaultFontFamily = DEFAULT_SYSTEM_FONT_FAMILY,
+  onFontError?: FontLoadErrorHandler
 ): ResolvedFontStyle | null {
   const fallbackFamily = defaultFontFamily || DEFAULT_SYSTEM_FONT_FAMILY;
 
@@ -168,7 +182,7 @@ export function resolveFontProp(
         fontWeight: fontProp.toLowerCase().includes("bold") ? "700" : "400",
       };
     }
-    const family = registerFontFace(fontProp, doc, pkgBaseUrl, onFontLoaded);
+    const family = registerFontFace(fontProp, doc, pkgBaseUrl, onFontLoaded, onFontError);
     return { fontFamily: `"${family}", ${fallbackFamily}`, fontSize: 28 };
   }
 
@@ -195,7 +209,7 @@ export function resolveFontProp(
       };
     }
 
-    const family = registerFontFace(uri, doc, pkgBaseUrl, onFontLoaded);
+    const family = registerFontFace(uri, doc, pkgBaseUrl, onFontLoaded, onFontError);
     return {
       fontFamily: `"${family}", ${fallbackFamily}`,
       fontSize: size,

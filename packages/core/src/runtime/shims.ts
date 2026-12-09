@@ -427,6 +427,24 @@ function createChannelStoreShim(): RuntimeChannelStore {
   };
 }
 
+export interface UnsupportedSingletonEvent {
+  singletonName: string;
+  message: string;
+}
+
+export type UnsupportedSingletonListener = (event: UnsupportedSingletonEvent) => void;
+
+const unsupportedSingletonListeners = new Set<UnsupportedSingletonListener>();
+
+export function subscribeUnsupportedSingletons(
+  listener: UnsupportedSingletonListener
+): () => void {
+  unsupportedSingletonListeners.add(listener);
+  return () => {
+    unsupportedSingletonListeners.delete(listener);
+  };
+}
+
 let shimsInstalled = false;
 let activeDeviceInfo: RuntimeDeviceInfo | null = null;
 let activeAppInfo: AppInfo | null = null;
@@ -474,10 +492,17 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
     if (key in singletons) {
       return singletons[key];
     }
-    throw new Error(
+    const message =
       `[rsg-web] Runtime singleton "${key}" is not implemented. ` +
-        `Register a custom mock via mountRsgApp(App, { container, runtime: { singletons: { ${JSON.stringify(key)}: mockImpl } } }).`
-    );
+      `Register a custom mock via mountRsgApp(App, { container, runtime: { singletons: { ${JSON.stringify(key)}: mockImpl } } }).`;
+    for (const listener of unsupportedSingletonListeners) {
+      try {
+        listener({ singletonName: key, message });
+      } catch {
+        // Keep runtime shim errors isolated from diagnostic observers.
+      }
+    }
+    throw new Error(message);
   };
 
   const getRuntimeSingleton = async (key: string): Promise<unknown> => {

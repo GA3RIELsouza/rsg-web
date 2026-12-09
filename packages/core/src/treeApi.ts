@@ -20,11 +20,19 @@ import {
   type BoundingTrackerContext,
 } from "./boundingTracker";
 import { createDialogManager } from "./dialog";
+import {
+  createDiagnosticsCollector,
+  type DiagnosticsCollector,
+  type DiagnosticsOptions,
+  type RuntimeDiagnostic,
+  type RuntimeDiagnosticInput,
+} from "./diagnostics";
 import { cleanupLayoutGroup, syncLayoutGroup } from "./layoutGroup";
 import { cleanupMaskGroup, syncMaskGroup } from "./maskGroup";
 import {
   cleanupHostNode,
   createHostNode,
+  isKnownNodeTag,
   syncNodeStyles,
   type HostNode,
   type HostPropValue,
@@ -41,6 +49,7 @@ export interface DomTreeHostOptions {
   pkgBaseUrl?: string;
   defaultFontFamily?: string;
   onModalOpenChange?: (isOpen: boolean) => void;
+  diagnostics?: DiagnosticsOptions;
 }
 
 export interface DomTreeHostStats {
@@ -66,6 +75,11 @@ export interface DomTreeHost {
   findNodeById: (id: string) => HostNode | undefined;
   dispatchFieldChange: (nodeRef: TmNodeRef, fieldName: string, value: unknown) => boolean;
   isModalOpen: () => boolean;
+  diagnostics: DiagnosticsCollector;
+  getDiagnostics: () => RuntimeDiagnostic[];
+  clearDiagnostics: () => void;
+  recordDiagnostic: (input: RuntimeDiagnosticInput) => RuntimeDiagnostic;
+  onDiagnosticsChange: (listener: () => void) => () => void;
   dispose: () => void;
 }
 
@@ -137,6 +151,9 @@ export function createDomTreeHost(
   let queuedOps: Array<() => void> = [];
   const dirtyNodes = new Set<HostNode>();
   const commitListeners = new Set<() => void>();
+  const diagnostics = createDiagnosticsCollector(options.diagnostics);
+  const reportedUnknownNodes = new WeakSet<object>();
+  const reportedFontErrorsByNode = new WeakMap<object, Set<string>>();
   let commitCount = 0;
   let lastBatchOps = 0;
   let lastDirtyNodes = 0;
@@ -265,6 +282,52 @@ export function createDomTreeHost(
         resyncAll();
       }
     },
+    onPosterError: ({ nodeRef, uri, resolvedUrl }) => {
+      if (disposed) {
+        return;
+      }
+      const node = nodes.get(nodeRef);
+      const nodeId =
+        node && typeof node.props.id === "string" && node.props.id ? node.props.id : undefined;
+      const tag = node?.tag ?? "poster";
+      diagnostics.record({
+        category: "poster-load",
+        severity: "error",
+        tag,
+        nodeId,
+        nodeRef,
+        uri,
+        resolvedUrl,
+        message: `Failed to load <${tag}>${nodeId ? `#${nodeId}` : ""} image "${uri || resolvedUrl}".`,
+      });
+    },
+    onFontError: (node, uri, resolvedUrl, error) => {
+      if (disposed) {
+        return;
+      }
+      let reportedUrls = reportedFontErrorsByNode.get(node.ref);
+      if (!reportedUrls) {
+        reportedUrls = new Set();
+        reportedFontErrorsByNode.set(node.ref, reportedUrls);
+      }
+      if (reportedUrls.has(resolvedUrl)) {
+        return;
+      }
+      reportedUrls.add(resolvedUrl);
+      const nodeId =
+        typeof node.props.id === "string" && node.props.id ? node.props.id : undefined;
+      const reason = error instanceof Error && error.message ? ` (${error.message})` : "";
+      diagnostics.record({
+        category: "font-load",
+        severity: "error",
+        tag: node.tag,
+        nodeId,
+        nodeRef: node.ref,
+        uri,
+        resolvedUrl,
+        message: `Failed to load font "${uri || resolvedUrl}" on <${node.tag}>${nodeId ? `#${nodeId}` : ""}${reason}.`,
+      });
+    },
   };
 
   const findNodeById = (id: string): HostNode | undefined => {
@@ -387,6 +450,19 @@ export function createDomTreeHost(
     const tweenNodes: HostNode[] = [];
 
     for (const node of toSync) {
+      if (!isKnownNodeTag(node.tag) && !reportedUnknownNodes.has(node.ref)) {
+        reportedUnknownNodes.add(node.ref);
+        const nodeId =
+          typeof node.props.id === "string" && node.props.id ? node.props.id : undefined;
+        diagnostics.record({
+          category: "unknown-node",
+          severity: "warning",
+          tag: node.tag,
+          nodeId,
+          nodeRef: node.ref,
+          message: `Unimplemented SceneGraph node <${node.tag}>${nodeId ? `#${nodeId}` : ""} rendered as a fallback container.`,
+        });
+      }
       if (node.element) {
         syncNodeStyles(node, syncContext);
         if (node.tag === "video") {
@@ -491,6 +567,9 @@ export function createDomTreeHost(
         untrackDependent((prev as HostNode).ref, node);
       }
       node.props[propName] = value;
+      if (propName === "id") {
+        diagnostics.updateNodeId(node.ref, typeof value === "string" ? value : undefined);
+      }
       markDirtyWithDependents(node);
     });
   };
@@ -703,6 +782,12 @@ export function createDomTreeHost(
           return;
         }
         Object.assign(node.props, entries);
+        if ("id" in entries) {
+          diagnostics.updateNodeId(
+            node.ref,
+            typeof entries.id === "string" ? entries.id : undefined
+          );
+        }
         markDirtyWithDependents(node);
       });
     },
@@ -798,8 +883,14 @@ export function createDomTreeHost(
     findNodeById,
     dispatchFieldChange,
     isModalOpen: () => dialogManager.isModalOpen(),
+    diagnostics,
+    getDiagnostics: () => diagnostics.getDiagnostics(),
+    clearDiagnostics: () => diagnostics.clear(),
+    recordDiagnostic: (input) => diagnostics.record(input),
+    onDiagnosticsChange: (listener) => diagnostics.subscribe(listener),
     dispose: () => {
       disposed = true;
+      diagnostics.dispose();
       commitListeners.clear();
       tweenController.dispose();
       animationController.dispose();

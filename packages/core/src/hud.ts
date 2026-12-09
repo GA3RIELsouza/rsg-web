@@ -5,6 +5,7 @@ import {
   type RemoteKeyName,
 } from "@roku-sdk/interfaces";
 
+import { createDiagnosticsTab } from "./hud/diagnosticsTab";
 import { createFocusTab } from "./hud/focusTab";
 import { createInspectorTab } from "./hud/inspectorTab";
 import { createRegistryTab } from "./hud/registryTab";
@@ -71,7 +72,7 @@ export const DEFAULT_DEVICE_PROFILES: DeviceProfilePreset[] = [
 
 export type StageResolutionPreset = "1080p" | "720p";
 
-export type DevHudTab = "inspector" | "focus" | "registry";
+export type DevHudTab = "inspector" | "focus" | "registry" | "diagnostics";
 
 export interface DevHudResolution {
   width: number;
@@ -262,6 +263,9 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     right: "14px",
     bottom: "14px",
     pointerEvents: "auto",
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "6px",
     padding: "6px 12px",
     borderRadius: "9999px",
     border: "1px solid rgba(148, 163, 184, 0.35)",
@@ -273,6 +277,23 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     cursor: "pointer",
     boxShadow: "0 4px 14px rgba(0, 0, 0, 0.45)",
   });
+  const toggleLabelSpan = doc.createElement("span");
+  const toggleWarningBadge = doc.createElement("span");
+  toggleWarningBadge.dataset.rsgHudToggleBadge = "";
+  Object.assign(toggleWarningBadge.style, {
+    display: "none",
+    alignItems: "center",
+    justifyContent: "center",
+    minWidth: "16px",
+    height: "16px",
+    padding: "0 5px",
+    borderRadius: "9999px",
+    fontSize: "10px",
+    fontWeight: "700",
+    lineHeight: "1",
+  });
+  toggleBtn.appendChild(toggleLabelSpan);
+  toggleBtn.appendChild(toggleWarningBadge);
   toggleBtn.addEventListener("mousedown", (e) => e.preventDefault());
   toggleBtn.addEventListener("click", () => toggle());
 
@@ -283,7 +304,7 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     top: "12px",
     right: "12px",
     bottom: "52px",
-    width: "360px",
+    width: "380px",
     maxWidth: "calc(100% - 24px)",
     pointerEvents: "auto",
     display: open ? "flex" : "none",
@@ -527,13 +548,13 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
   remoteSection.appendChild(shortcutsSection.element);
   panel.appendChild(remoteSection);
 
-  // Navigation Tabs (Inspector / Focus / Registry)
+  // Navigation Tabs (Inspector / Focus / Registry / Diagnostics)
   const tabsBar = doc.createElement("div");
   tabsBar.dataset.rsgHudTabs = "";
   tabsBar.setAttribute("role", "tablist");
   Object.assign(tabsBar.style, {
     display: "grid",
-    gridTemplateColumns: "repeat(3, 1fr)",
+    gridTemplateColumns: "repeat(4, 1fr)",
     gap: "4px",
   });
 
@@ -541,26 +562,54 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     { id: "inspector", label: "Inspector" },
     { id: "focus", label: "Focus" },
     { id: "registry", label: "Registry" },
+    { id: "diagnostics", label: "Diagnostics" },
   ];
   const tabButtons = new Map<DevHudTab, HTMLButtonElement>();
+  let diagTabBadge: HTMLSpanElement | null = null;
 
   for (const def of tabDefinitions) {
     const btn = doc.createElement("button");
     btn.type = "button";
     btn.tabIndex = -1;
     btn.setAttribute("role", "tab");
-    btn.textContent = def.label;
     btn.dataset.rsgHudTab = def.id;
     Object.assign(btn.style, {
-      padding: "5px 6px",
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: "4px",
+      padding: "5px 4px",
       borderRadius: "6px",
       border: "1px solid rgba(148, 163, 184, 0.25)",
       background: "rgba(30, 41, 59, 0.85)",
       color: "#cbd5e1",
-      fontSize: "11px",
+      fontSize: "10.5px",
       fontWeight: "600",
       cursor: "pointer",
+      whiteSpace: "nowrap",
     });
+    const labelSpan = doc.createElement("span");
+    labelSpan.textContent = def.label;
+    btn.appendChild(labelSpan);
+
+    if (def.id === "diagnostics") {
+      diagTabBadge = doc.createElement("span");
+      diagTabBadge.dataset.rsgHudDiagTabBadge = "";
+      Object.assign(diagTabBadge.style, {
+        display: "none",
+        alignItems: "center",
+        justifyContent: "center",
+        minWidth: "15px",
+        height: "15px",
+        padding: "0 4px",
+        borderRadius: "9999px",
+        fontSize: "9px",
+        fontWeight: "700",
+        lineHeight: "1",
+      });
+      btn.appendChild(diagTabBadge);
+    }
+
     btn.addEventListener("mousedown", (e) => e.preventDefault());
     btn.addEventListener("click", () => {
       setActiveTab(def.id);
@@ -600,9 +649,19 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
 
   const registryTab = createRegistryTab(doc);
 
+  const diagnosticsTab = createDiagnosticsTab({
+    doc,
+    host,
+    onInspectNode: (node) => {
+      selectedNode = isNodeInTree(host.rootNode, node) ? node : null;
+      setActiveTab("inspector");
+    },
+  });
+
   panel.appendChild(inspectorTab.element);
   panel.appendChild(focusTab.element);
   panel.appendChild(registryTab.element);
+  panel.appendChild(diagnosticsTab.element);
 
   hudRoot.appendChild(panel);
   hudRoot.appendChild(toggleBtn);
@@ -621,6 +680,7 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     inspectorTab.element.style.display = activeTab === "inspector" ? "flex" : "none";
     focusTab.element.style.display = activeTab === "focus" ? "flex" : "none";
     registryTab.element.style.display = activeTab === "registry" ? "flex" : "none";
+    diagnosticsTab.element.style.display = activeTab === "diagnostics" ? "flex" : "none";
   };
 
   const renderActiveTab = (includeRegistry: boolean) => {
@@ -628,6 +688,8 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
       inspectorTab.render();
     } else if (activeTab === "focus") {
       focusTab.render();
+    } else if (activeTab === "diagnostics") {
+      diagnosticsTab.render();
     } else if (includeRegistry) {
       registryTab.render();
     }
@@ -811,9 +873,57 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     updatePickerUi();
   };
 
+  const updateDiagnosticsBadges = () => {
+    const entries = host.getDiagnostics();
+    const totalCount = host.diagnostics.getTotalCount();
+    const uniqueCount = host.diagnostics.getUniqueCount();
+    const hasError = entries.some((entry) => entry.severity === "error");
+
+    const badgeBg = hasError ? "#dc2626" : "#d97706";
+    const badgeColor = "#ffffff";
+
+    if (diagTabBadge) {
+      if (totalCount > 0) {
+        diagTabBadge.style.display = "inline-flex";
+        diagTabBadge.style.background = badgeBg;
+        diagTabBadge.style.color = badgeColor;
+        diagTabBadge.textContent = String(totalCount);
+        diagTabBadge.dataset.rsgHudDiagTotalCount = String(totalCount);
+        diagTabBadge.dataset.rsgHudDiagUniqueCount = String(uniqueCount);
+      } else {
+        diagTabBadge.style.display = "none";
+        diagTabBadge.textContent = "";
+        delete diagTabBadge.dataset.rsgHudDiagTotalCount;
+        delete diagTabBadge.dataset.rsgHudDiagUniqueCount;
+      }
+    }
+
+    if (totalCount > 0) {
+      toggleWarningBadge.style.display = "inline-flex";
+      toggleWarningBadge.style.background = badgeBg;
+      toggleWarningBadge.style.color = badgeColor;
+      toggleWarningBadge.textContent = String(totalCount);
+      toggleWarningBadge.dataset.rsgHudDiagTotalCount = String(totalCount);
+      toggleWarningBadge.dataset.rsgHudDiagUniqueCount = String(uniqueCount);
+      toggleBtn.dataset.rsgHudWarningCount = String(totalCount);
+      toggleBtn.style.border = hasError
+        ? "1px solid rgba(248, 113, 113, 0.7)"
+        : "1px solid rgba(251, 191, 36, 0.7)";
+      toggleBtn.title = `${totalCount} runtime diagnostic${totalCount === 1 ? "" : "s"} (${uniqueCount} unique)`;
+    } else {
+      toggleWarningBadge.style.display = "none";
+      toggleWarningBadge.textContent = "";
+      delete toggleWarningBadge.dataset.rsgHudDiagTotalCount;
+      delete toggleWarningBadge.dataset.rsgHudDiagUniqueCount;
+      delete toggleBtn.dataset.rsgHudWarningCount;
+      toggleBtn.style.border = "1px solid rgba(148, 163, 184, 0.35)";
+      toggleBtn.title = "";
+    }
+  };
+
   const updateToggleLabel = () => {
     const keySuffix = toggleKey ? ` (${toggleKey})` : "";
-    toggleBtn.textContent = open ? `Hide HUD${keySuffix}` : `RSG HUD${keySuffix}`;
+    toggleLabelSpan.textContent = open ? `Hide HUD${keySuffix}` : `RSG HUD${keySuffix}`;
     hudRoot.dataset.rsgHudOpen = String(open);
     panel.style.display = open ? "flex" : "none";
   };
@@ -961,6 +1071,16 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     refreshTree();
   });
 
+  const unsubscribeDiagnostics = host.onDiagnosticsChange(() => {
+    if (destroyed) {
+      return;
+    }
+    updateDiagnosticsBadges();
+    if (open && activeTab === "diagnostics") {
+      diagnosticsTab.render();
+    }
+  });
+
   const unsubscribeStageResolution = stage.onResolutionChange(() => {
     updateResolutionButtons();
     renderFocusRing();
@@ -1002,7 +1122,8 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     if (
       state.activeTab === "inspector" ||
       state.activeTab === "focus" ||
-      state.activeTab === "registry"
+      state.activeTab === "registry" ||
+      state.activeTab === "diagnostics"
     ) {
       setActiveTab(state.activeTab);
     }
@@ -1018,6 +1139,7 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
   }
 
   updateToggleLabel();
+  updateDiagnosticsBadges();
   updatePickerUi();
   refreshTree();
   if (open && activeTab === "registry") {
@@ -1056,7 +1178,9 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
       destroyed = true;
       inspectorTab.destroy();
       focusTab.destroy();
+      diagnosticsTab.destroy();
       unsubscribeCommit();
+      unsubscribeDiagnostics();
       unsubscribeStageResolution();
       if (win) {
         win.removeEventListener("keydown", onWindowKeyDown, true);

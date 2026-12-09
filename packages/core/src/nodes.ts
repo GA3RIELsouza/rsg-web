@@ -5,10 +5,15 @@ import {
   DEFAULT_SYSTEM_FONT_FAMILY,
   resolveFontProp,
   resolveSimpleLabelFont,
+  type FontLoadErrorHandler,
   type ResolvedFontStyle,
 } from "./fonts";
 import { cleanupMultiStyleLabelState, syncMultiStyleLabelDom } from "./multiStyleLabel";
-import { syncPosterNode, type PosterFieldDispatcher } from "./poster";
+import {
+  syncPosterNode,
+  type PosterAssetErrorHandler,
+  type PosterFieldDispatcher,
+} from "./poster";
 import { cleanupScrollableTextNode, syncScrollableTextNode } from "./scrollableText";
 import { stopScrollingLabel, syncScrollingLabel } from "./scrollingLabel";
 import { cleanupLabelState, createTextMeasurer, syncLabelLayoutDom } from "./textLayout";
@@ -60,6 +65,43 @@ export const METADATA_NODE_TAGS = new Set<string>([
   "stdDlgCustomItem",
 ]);
 
+export const KNOWN_VISUAL_NODE_TAGS = new Set<string>([
+  "anchor",
+  "group",
+  "scene",
+  "rectangle",
+  "label",
+  "simpleLabel",
+  "multiStyleLabel",
+  "scrollingLabel",
+  "scrollableText",
+  "poster",
+  "layoutGroup",
+  "maskGroup",
+  "bounding-tracker",
+  "boundingTracker",
+  "busySpinner",
+  "blendedBusySpinner",
+  "video",
+  "focusBoundary",
+  "focusBoundaryBaseShim",
+  "focus-boundary-base-shim",
+  "focusable",
+  "focusable-group",
+  "focusableGroup",
+  "key-handler",
+  "keyHandler",
+]);
+
+export const KNOWN_NODE_TAGS = new Set<string>([
+  ...KNOWN_VISUAL_NODE_TAGS,
+  ...METADATA_NODE_TAGS,
+]);
+
+export function isKnownNodeTag(tag: string): boolean {
+  return KNOWN_NODE_TAGS.has(tag);
+}
+
 export type HostPropValue = unknown;
 
 export interface HostNode {
@@ -85,6 +127,8 @@ export interface SyncNodeContext {
   dispatchFieldChange: PosterFieldDispatcher;
   onIntrinsicSizeChange?: (nodeRef: object) => void;
   onFontLoaded?: () => void;
+  onPosterError?: PosterAssetErrorHandler;
+  onFontError?: (node: HostNode, uri: string, resolvedUrl: string, error: unknown) => void;
 }
 
 const DEFAULT_SYNC_CONTEXT: SyncNodeContext = {
@@ -213,14 +257,16 @@ function syncTextTypography(
   props: Record<string, HostPropValue>,
   pkgBaseUrl: string,
   onFontLoaded?: () => void,
-  defaultFontFamily?: string
+  defaultFontFamily?: string,
+  onFontError?: FontLoadErrorHandler
 ): ResolvedFontStyle | null {
   const font = resolveFontProp(
     props.font,
     el.ownerDocument,
     pkgBaseUrl,
     onFontLoaded,
-    defaultFontFamily ?? DEFAULT_SYSTEM_FONT_FAMILY
+    defaultFontFamily ?? DEFAULT_SYSTEM_FONT_FAMILY,
+    onFontError
   );
   applyResolvedFontStyle(el, font, props.color);
   return font;
@@ -349,6 +395,10 @@ export function syncNodeStyles(
       ? (props.effect as HostNode)
       : null;
 
+  const nodeFontError: FontLoadErrorHandler | undefined = context.onFontError
+    ? (uri, resolvedUrl, error) => context.onFontError!(node, uri, resolvedUrl, error)
+    : undefined;
+
   if (tag === "rectangle") {
     const cssColor = parseRsgColor(props.color as string | number | null | undefined);
     el.style.backgroundColor = cssColor ?? "#ffffff";
@@ -358,7 +408,8 @@ export function syncNodeStyles(
       node,
       context.pkgBaseUrl,
       context.dispatchFieldChange,
-      context.onIntrinsicSizeChange
+      context.onIntrinsicSizeChange,
+      context.onPosterError
     );
     applyEffectStyles(el, effectProp, el.ownerDocument);
   } else if (tag === "label") {
@@ -367,7 +418,8 @@ export function syncNodeStyles(
       props,
       context.pkgBaseUrl,
       context.onFontLoaded,
-      context.defaultFontFamily
+      context.defaultFontFamily,
+      nodeFontError
     );
     syncLabelAlignment(el, props);
     const span = getOrCreateLabelSpan(el);
@@ -385,7 +437,8 @@ export function syncNodeStyles(
       props,
       context.pkgBaseUrl,
       context.onFontLoaded,
-      context.defaultFontFamily
+      context.defaultFontFamily,
+      nodeFontError
     );
     syncLabelAlignment(el, props);
     const span = getOrCreateLabelSpan(el);
@@ -393,6 +446,7 @@ export function syncNodeStyles(
       pkgBaseUrl: context.pkgBaseUrl,
       defaultFontFamily: context.defaultFontFamily,
       onFontLoaded: context.onFontLoaded,
+      onFontError: nodeFontError,
       dispatchFieldChange: context.dispatchFieldChange,
     });
   } else if (tag === "simpleLabel") {
@@ -402,7 +456,8 @@ export function syncNodeStyles(
       el.ownerDocument,
       context.pkgBaseUrl,
       context.onFontLoaded,
-      context.defaultFontFamily
+      context.defaultFontFamily,
+      nodeFontError
     );
     applyResolvedFontStyle(el, font, props.color);
     syncLabelAlignment(el, props);
@@ -427,7 +482,8 @@ export function syncNodeStyles(
       props,
       context.pkgBaseUrl,
       context.onFontLoaded,
-      context.defaultFontFamily
+      context.defaultFontFamily,
+      nodeFontError
     );
     syncLabelAlignment(el, props);
     const span = getOrCreateLabelSpan(el);
@@ -443,6 +499,7 @@ export function syncNodeStyles(
       pkgBaseUrl: context.pkgBaseUrl,
       defaultFontFamily: context.defaultFontFamily,
       onFontLoaded: context.onFontLoaded,
+      onFontError: nodeFontError,
     });
     if (effectProp) {
       applyEffectStyles(el, effectProp, el.ownerDocument);

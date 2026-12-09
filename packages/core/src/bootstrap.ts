@@ -8,6 +8,7 @@ import { provideRenderAnchor } from "@roku-sdk/solid/internal";
 import { makeStructuredDataHandler } from "@roku-sdk/ts-core";
 import { createComponent } from "solid-js";
 
+import type { DiagnosticsOptions } from "./diagnostics";
 import {
   createErrorOverlay,
   normalizeOverlayError,
@@ -22,6 +23,7 @@ import {
 import { createStringInterner } from "./interner";
 import {
   installRuntimeShims,
+  subscribeUnsupportedSingletons,
   updateRuntimeResolution,
   type RuntimeShimOptions,
 } from "./runtime/shims";
@@ -47,6 +49,8 @@ export interface MountRsgAppOptions {
   pkgBaseUrl?: string;
   onModalOpenChange?: (isOpen: boolean) => void;
   hud?: boolean | MountHudOptions;
+  /** Optional runtime diagnostics configuration (console warnings default to false). */
+  diagnostics?: DiagnosticsOptions;
   /**
    * Wrap the mounted tree in a SolidJS `ErrorBoundary` and render an in-stage error overlay
    * with stack trace + Retry/Reload buttons on render or runtime errors (default: true).
@@ -168,6 +172,7 @@ export function mountRsgApp(
     pkgBaseUrl: options.pkgBaseUrl,
     defaultFontFamily: stage.fontFamily,
     onModalOpenChange: options.onModalOpenChange,
+    diagnostics: options.diagnostics,
   });
 
   const unsubscribeResolution = stage.onResolutionChange((w, h) => {
@@ -193,6 +198,19 @@ export function mountRsgApp(
     : undefined;
 
   let active = true;
+  const unsubscribeUnsupportedSingletons = subscribeUnsupportedSingletons(
+    ({ singletonName, message }) => {
+      if (!active) {
+        return;
+      }
+      host.recordDiagnostic({
+        category: "unsupported-singleton",
+        severity: "error",
+        singletonName,
+        message,
+      });
+    }
+  );
   registerPreCommitHook(() => {
     // @roku-sdk/common preCommit hooks cannot be unregistered, so guard after dispose.
     if (active) {
@@ -289,6 +307,7 @@ export function mountRsgApp(
       }
       errorOverlay?.destroy();
       hud?.destroy();
+      unsubscribeUnsupportedSingletons();
       unsubscribeResolution();
       disposeSolid();
       host.dispose();

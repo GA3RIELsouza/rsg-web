@@ -5,6 +5,7 @@ import {
   DEFAULT_SYSTEM_FONT_FAMILY,
   resolveFontProp,
   resolveSimpleLabelFont,
+  type FontLoadErrorHandler,
   type ResolvedFontStyle,
 } from "./fonts";
 import type { HostNode, HostPropValue } from "./nodes";
@@ -223,7 +224,8 @@ function applyDrawingStyle(
   doc: Document | undefined,
   pkgBaseUrl: string,
   onFontLoaded: (() => void) | undefined,
-  defaultFontFamily: string
+  defaultFontFamily: string,
+  onFontError?: FontLoadErrorHandler
 ): { font: ResolvedFontStyle; color: string } {
   if (!style || typeof style !== "object") {
     return { font: baseFont, color: baseColor };
@@ -242,7 +244,8 @@ function applyDrawingStyle(
           doc,
           pkgBaseUrl,
           onFontLoaded,
-          defaultFontFamily
+          defaultFontFamily,
+          onFontError
         )
       : {
           fontFamily: defaultFontFamily,
@@ -578,6 +581,7 @@ export function computeMultiStyleLayout(
   options: {
     pkgBaseUrl?: string;
     onFontLoaded?: () => void;
+    onFontError?: FontLoadErrorHandler;
     defaultFontFamily?: string;
     measurerFactory?: (font: ResolvedFontStyle) => TextMeasurer;
   } = {}
@@ -595,7 +599,8 @@ export function computeMultiStyleLayout(
       doc,
       pkgBaseUrl,
       options.onFontLoaded,
-      defaultFontFamily
+      defaultFontFamily,
+      options.onFontError
     );
   } else if (props.font && typeof props.font === "object" && "props" in props.font) {
     const fontProps = (props.font as { props?: Record<string, unknown> }).props;
@@ -624,7 +629,8 @@ export function computeMultiStyleLayout(
         doc,
         pkgBaseUrl,
         options.onFontLoaded,
-        defaultFontFamily
+        defaultFontFamily,
+        options.onFontError
       )
     : { font: initialFont, color: initialColor };
 
@@ -674,7 +680,8 @@ export function computeMultiStyleLayout(
         doc,
         pkgBaseUrl,
         options.onFontLoaded,
-        defaultFontFamily
+        defaultFontFamily,
+        options.onFontError
       );
     }
     const measurer = makeMeasurer(resolved.font);
@@ -824,6 +831,7 @@ export function syncMultiStyleLabelDom(
     pkgBaseUrl: string;
     defaultFontFamily?: string;
     onFontLoaded?: () => void;
+    onFontError?: FontLoadErrorHandler;
     dispatchFieldChange: PosterFieldDispatcher;
   }
 ): MultiStyleLayoutResult {
@@ -839,6 +847,7 @@ export function syncMultiStyleLabelDom(
   const layout = computeMultiStyleLayout(props, el.ownerDocument, {
     pkgBaseUrl: options.pkgBaseUrl,
     onFontLoaded: options.onFontLoaded,
+    onFontError: options.onFontError,
     defaultFontFamily: options.defaultFontFamily,
   });
 
