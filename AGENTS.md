@@ -21,6 +21,7 @@ Engineering rules and architecture invariants for `rsg-web`.
    - `<effect>` borders (`borderWidth` + `borderPadding`) draw outside the content box and must **not** clip child nodes.
    - `<label>` auto-sizes when `width=0` or `height=0`.
    - Pause `focusActive` in the keyboard bridge while a modal dialog is open.
+7. **Real-hardware parity gate:** Behavioral parity with real Roku hardware is our top priority (strictly clean-room — observe via clean-room test apps, never extract firmware assets). For any phase in `ROADMAP.md` marked `Requires Real Roku TV on LAN`, **refuse to start implementation or mark the phase complete** unless the user confirms a developer-mode Roku TV is reachable on the local network (ECP + sideloading enabled) to validate ground-truth behavior.
 
 ## Workspace Commands
 

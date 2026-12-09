@@ -2,6 +2,8 @@
 
 Target SDK baseline: `@roku-sdk/*` `2.20.0`.
 
+> **Core Priority — Real-Hardware Behavioral Parity:** Matching how unmodified RSG 2.0 apps actually run on real Roku hardware is our #1 effort (strictly clean-room: observe behavior via clean-room test apps and ECP/sideloading; never extract, bundle, or vendor proprietary firmware binaries, artwork, or system font outlines). Any phase marked **_(Requires Real Roku TV on LAN)_** has a **hard prerequisite**: do **not** start implementing or mark that phase complete without a developer-mode Roku TV reachable on the local network to verify ground-truth behavior.
+
 ## Phase 0 — Foundation & Bootstrapping (Complete)
 
 Goal: Verify the end-to-end compilation and renderer seam with a runnable browser preview and automated tests.
@@ -145,6 +147,93 @@ Goal: Remove the manual setup cliff between zero-config `rsg-web preview` and a 
 - [x] Run outside-monorepo tarball install smoke test (`pnpm pack` → clean temp consumer install → `rsg-web init`, `rsg-web preview`, `vitest run`)
 - [ ] Verify green GitHub Actions across Node 20/22 + Ubuntu Playwright visual regression on `main`
 - [ ] Run `Release` workflow dispatch with `dry_run: true`, then tag `v0.1.0` to publish `@rsg-web/core` and `@rsg-web/vite-plugin` to npm
+
+## Phase 14 — Complete `@roku-sdk/runtime` Singleton & System Event Parity _(Requires Real Roku TV on LAN)_
+
+> **HARD PREREQUISITE — Real Roku TV on Network Required:** Do **not** begin implementing or mark this phase complete without a developer-mode Roku TV reachable on the local network (ECP + sideloading enabled) to validate ground-truth runtime return shapes, metrics, and event payloads via clean-room test apps (never extract proprietary firmware binaries, artwork, or system fonts).
+
+Goal: Implement clean-room shims and programmable event dispatchers for all remaining `RuntimeInterfaces` singletons in `@roku-sdk/interfaces` so production RSG 2.0 apps run and test cleanly without custom boilerplate mocks.
+
+- [ ] `FontMeasureApi` (`RuntimeInterfaces.FontMeasureApi`): wire `getOneLineWidth`, `getOneLineHeight`, font metrics, and `whenReady` to the existing Canvas/heuristic text measurer so `@roku-sdk/runtime`'s `getFontMeasure()`, `whenFontReady()`, and `createFontReady()` work out of the box
+- [ ] `LifecycleAPI` (`RuntimeInterfaces.LifecycleAPI`): implement `setSuspendHandler`, `setResumeHandler`, `completeSuspend`, and `completeResume`, plus programmatic test helpers and Dev HUD triggers to simulate `"home"` and `"screensaver"` suspend/resume flows
+- [ ] `AppMemoryMonitor` (`RuntimeInterfaces.AppMemoryMonitor`): implement `getMemoryLimitPercent`, `getChannelAvailableMemory`, `getChannelMemoryLimit`, `getTSHeapInfo`, and `setMemoryWarningHandler` with configurable device memory profiles and warning-injection helpers
+- [ ] `AudioGuide` (`RuntimeInterfaces.AudioGuide` + `roku.AudioGuideHostFunc()`, including `say`, `flush`, `silence`, `speakDuration`, `speakPrice`, `speakTimeRange`) and `TextToSpeech` (`RuntimeInterfaces.TextToSpeech`): clean-room shims with a captured utterance queue/log for CVAA accessibility testing (plus optional Dev HUD speech log)
+- [ ] `FileSystem` (`RuntimeInterfaces.FileSystem`): clean-room virtual filesystem supporting read/write `tmp:/` and `cachefs:/` volumes, read-only `pkg:/` lookups (`exists`, `stat`, `getDirectoryListing`, `find`, `findRecurse`, `match`, `createDirectory`, `delete`, `copyFile`, `rename`, `getVolumeList`, `getVolumeInfo`), and `setStorageDeviceChangeHandler` events
+- [ ] `ComponentLibraryFactory` (`RuntimeInterfaces.ComponentLibraryFactory`: `createLibrary`, `load`, `setLoadStatusHandler`, `LoadStatus` transitions), `CEC` (`RuntimeInterfaces.CEC`), and `HdmiStatus` (`RuntimeInterfaces.HdmiStatus`) configurable clean-room shims
+- [ ] Wire `DeviceInfo` event handlers (`setScreensaverExitedHandler`, `setLinkStatusHandler`, `setLowGeneralMemoryHandler`, `setInternetStatusHandler`) with programmatic dispatch helpers and Dev HUD toggles to test offline/reconnect, screensaver exit, and low-memory recovery
+- [ ] Record `SignalBeacon.signal()` emissions into an inspectable timestamped log exposed to tests, Dev HUD Diagnostics, and ECP `GET /query/fwbeacons`
+- [ ] **Mandatory Hardware Validation Gate:** Sideload a clean-room RSG 2.0 probe app onto a real Roku TV on the LAN and verify `FontMeasureApi` rounding/ascent/descent, `AppMemoryMonitor` limit/heap shapes, `LifecycleAPI` suspend/resume payloads, `FileSystem` volume/stat return formats, `AudioGuide`/`TextToSpeech` formatting helpers, and `DeviceInfo` event behavior match `rsg-web`
+
+## Phase 15 — Native Focus/Key Routing & `<ChannelStore>` Node Controller _(Requires Real Roku TV on LAN)_
+
+> **HARD PREREQUISITE — Real Roku TV on Network Required:** Do **not** begin implementing or mark this phase complete without a developer-mode Roku TV reachable on the local network to validate native SceneGraph focus/key bubbling and `<channelStoreExt>` command/event payloads.
+
+Goal: Implement native SceneGraph focus/key-handling nodes and the real command-driven `<ChannelStore>` node protocol used by production RSG 2.0 apps.
+
+- [ ] Native SceneGraph focus & key routing engine for `<key-handler>` (`handleAllKeys`, `keys`, `bubbleUnhandledKeys`, `onKeyEvent`), `<focusable>`, and `<focusable-group>` directional focus traversal (complementing `@roku-sdk/navigation` JS focus boundaries)
+- [ ] Mockable `<ChannelStore>` (`<channelStoreExt>`) SceneGraph node controller implementing the real command-and-event protocol (`getCatalog`, `getUserData`, `getUserRegionData`, `getPurchases`, `getAllPurchases`, `doOrder`, `requestPartnerOrder`, `storeChannelCredData`, `getChannelCred`, `getStoreStatus`, `getDeviceAttestationToken` → `onCatalog`, `onUserDataObject`, `onOrderStatusObject`, `onPurchasesObject`, `onStoreChannelCredDataStatus`, `onChannelCred`, `onRequestStatus`, etc.) with programmable test fixtures and Dev HUD inspection
+- [ ] **Mandatory Hardware Validation Gate:** Validate nested `<key-handler>` / `<focusable>` / `<focusable-group>` key-bubbling & modal focus precedence and real `<ChannelStore>` response object shapes against a real Roku TV on the LAN
+
+## Phase 16 — Native Lists, Grids, Controls, Panels & Media UI Primitives _(Requires Real Roku TV on LAN)_
+
+> **HARD PREREQUISITE — Real Roku TV on Network Required:** Do **not** begin implementing or mark this phase complete without a developer-mode Roku TV reachable on the local network for side-by-side visual, geometry, and focus-animation validation of firmware-rendered C++ SceneGraph nodes.
+
+Goal: Implement the remaining SceneGraph visual, list/grid, navigation-panel, and media helper intrinsics from `@roku-sdk/components` (`sg-intrinsics.json`) so production screens render and navigate cleanly without fallback container warnings.
+
+- [ ] Native list & grid primitives: `rowList`, `zoomRowList`, `markupList`, `markupGrid`, `posterGrid`, `labelList`, `checkList`, `radioButtonList`, `timeGrid`, `targetGroup`, `targetList`, and `targetSet`
+- [ ] Native controls, chrome & panels: `button`, `buttonGroup`, `overhang`, `panelSet`, `panel`, `listPanel`, `managedListPanel`, and `animatedImage`
+- [ ] Media & audio helper nodes: `<SoundEffect>` one-shot audio playback controller, plus visual/state support for `bifDisplay`, `trickPlayBar`, and `progressBar`
+- [ ] **Mandatory Hardware Validation Gate:** Run side-by-side clean-room showcase scenes on a real Roku TV on the LAN (via ECP `/query/app-ui` + device screenshots) to validate default spacing, scroll/focus animation styles (`rowFocusAnimationStyle`, `vertFocusAnimationStyle`), focus alignment, and item-selection events
+
+## Phase 17 — Native Keyboards, PIN Pads & Complete Dialog Surface _(Requires Real Roku TV on LAN)_
+
+> **HARD PREREQUISITE — Real Roku TV on Network Required:** Do **not** begin implementing or mark this phase complete without a developer-mode Roku TV reachable on the local network to validate D-pad navigation, key submission, voice-input behavior, and dialog event ordering against real firmware widgets (while keeping `rsg-web` visuals clean-room).
+
+Goal: Provide complete clean-room rendering and interactive D-pad/keyboard support for native inline keyboards, PIN pads, voice text boxes, and all `StandardDialog` / legacy `Dialog` variants.
+
+- [ ] Native inline keyboards & text input: `dynamicKeyboard` / `keyboardExt`, `dynamicMiniKeyboard` / `miniKeyboardExt`, `dynamicPinPad` / `pinPadExt`, `dynamicKeyGrid` / `keyGridExt`, `customKeyboard`, and `voiceTextEditBox` (wired to keyboard and `Input` voice-input events)
+- [ ] Complete dialog surface in `dialog.ts`: `standardPinPadDialogExt`, `standardProgressDialogExt`, legacy `dialog`, `stdDlgSideCardArea`, `stdDlgActionCardItem`, `stdDlgGraphicItem`, `stdDlgProgressItem`, `stdDlgDeterminateProgressItem`, `stdDlgKeyboardItem`, and `stdDlgCustomItem`
+- [ ] **Mandatory Hardware Validation Gate:** Verify D-pad focus wrapping, text/PIN submission & backspace/cancel events, `voiceTextEditBox` updates, and `StandardDialog` / `StandardPinPadDialog` / `StandardProgressDialog` / legacy `Dialog` field-change sequencing on a real Roku TV on the LAN
+
+## Phase 18 — Advanced Non-DRM Media Player & Streaming Test Harness _(Requires Real Roku TV on LAN)_
+
+> **HARD PREREQUISITE — Real Roku TV on Network Required:** Do **not** begin implementing or mark this phase complete without a developer-mode Roku TV reachable on the local network to capture ground-truth `<Video>` state transitions, error codes, track metadata, and timed metadata payloads on real non-DRM HLS/DASH streams.
+
+Goal: Make `<Video>` and `<Audio>` deeply testable for production streaming apps without requiring real TV hardware or DRM streams.
+
+- [ ] Extended `<Video>` runtime fields & events: `errorCode`, `errorMsg`, `errorStr`, `bufferingStatus`, `streamingSegment`, `downloadedSegment`, `availableAudioTracks` / `audioTrack`, `availableSubtitleTracks` / `subtitleTrack`, `captionMode`, `timedMetaData` (ID3 / SCTE-35 cues), `streamInfo`, `playbackSpeed` / trick-play (`fwd`/`rev`), `contentIndex` (playlists/content lists), and `clipStart` / `clipEnd`
+- [ ] Programmatic `<Video>` test controller to deterministically inject buffering stalls, stream errors with specific error codes, bitrate/segment changes, track switches, and timed metadata cues without live media servers
+- [ ] Optional opt-in non-DRM HLS (`hls.js`) and MPEG-DASH (`dash.js`) playback adapters for browser preview and Playwright E2E runs
+- [ ] **Mandatory Hardware Validation Gate:** Play non-DRM MP4, HLS, and MPEG-DASH test streams (including multi-audio, captions, playlists, trick-play, and intentional error URLs) on a real Roku TV on the LAN and verify exact field names, payload schemas, and event ordering match `rsg-web`
+
+## Phase 19 — Testing Ergonomics & Vitest Browser Mode _(No Real TV Required)_
+
+Goal: Give teams full async integration-test tooling in `@rsg-web/core/testing` and close `happy-dom` layout/font/image blind spots via Vitest Browser Mode. _(Purely local testing primitives can be implemented without a TV; scenario helpers targeting Phases 14–15 APIs must wrap the hardware-validated implementations from those phases.)_
+
+- [ ] Async & timing utilities in `@rsg-web/core/testing`: `waitFor`, `waitForElementToBeRemoved`, and deterministic fake-timer / animation-frame advancement helpers
+- [ ] First-class test isolation & scenario helpers in `@rsg-web/core/testing`: automatic `Registry` (`localStorage`) & singleton reset on `cleanupRsg()`, `seedRegistry`, `mockChannelStore`, `triggerLifecycleSuspend`/`Resume`, `dispatchDeviceEvent` (network/memory/screensaver), `getRecordedBeacons` / `expectBeacon`, and `getAudioGuideUtterances`
+- [ ] First-class **Vitest Browser Mode** preset & documentation (running component/layout suites in real Chromium for true Canvas font metrics, real `getBoundingClientRect` / `BoundingTracker` geometry, and real `<Poster>` bitmap decoding beyond `happy-dom`)
+
+## Phase 20 — Firmware `fetch` Parity & ECP E2E Hardening _(Requires Real Roku TV on LAN)_
+
+> **HARD PREREQUISITE — Real Roku TV on Network Required:** Do **not** begin implementing or mark this phase complete without a developer-mode Roku TV reachable on the local network to verify firmware `fetch` edge cases and exact ECP XML responses (`fwbeacons`, `registry`, dev-console logs) directly against the device.
+
+Goal: Eliminate false positives between browser/Node `fetch` and Roku firmware `fetch`, and harden ECP wire-format parity for external E2E automation drivers.
+
+- [ ] Opt-in strict firmware `fetch` compatibility mode matching `@roku-sdk/interfaces` `fetch.ts` semantics (`Headers.get()` returning `undefined` instead of `null`, `Response.blob()` resolving `ArrayBuffer`, `Response.error`, `HttpsAgent` with `certificatesFile` tolerance, `Request` readable field parity, and firmware `AbortSignal` shape without `addEventListener`) so Web-vs-device `fetch` bugs are caught in CI
+- [ ] ECP & external E2E automation hardening: opt-in `GET /query/registry/dev` backed by the live shim registry, live `GET /query/fwbeacons` wired to recorded `SignalBeacon` calls, structured dev-console log streaming for external automation drivers (e.g., WebDriver / Robot Framework workflows), and an optional local mock package-reload hook
+- [ ] **Mandatory Hardware Validation Gate:** Diff `fetch` behavior (headers, `blob()`, `AbortController`, error statuses, invalid JSON) and live ECP responses (`GET /query/fwbeacons`, `GET /query/registry/dev`, dev-console output) directly against a real Roku TV on the LAN
+
+## Phase 21 — Headless Native Hermes PC/CI Compatibility Runner _(Requires Real Roku TV on LAN)_
+
+> **HARD PREREQUISITE — Real Roku TV on Network Required:** Do **not** begin implementing or mark this phase complete without a developer-mode Roku TV reachable on the local network to probe the real Roku OS Hermes engine version, `HermesInternal` surface, and exact `globalThis` / `globalThis.roku` boundary so the PC/CI Hermes runner enforces accurate firmware constraints (strictly clean-room, invoking consumer/open-source `hermesc` + `hermes` CLI binaries without vendoring proprietary firmware).
+
+Goal: Keep Vite + V8/Chromium for fast interactive browser preview, HMR, Dev HUD, and Playwright visual tests, while adding an optional headless native **Hermes** PC/CI runner to catch Hermes bytecode, JS-engine, and polyfill incompatibilities without a real TV.
+
+- [ ] `hermesc` bytecode compilation check CLI/plugin hook verifying that consumer RSG 2.0 bundles compile cleanly to `.hbc` with zero unsupported syntax or transform regressions
+- [ ] Minimal headless `TreeManipulationApi` + clean-room `globalThis.roku` runtime host executable inside the native `hermes` desktop binary (Windows/macOS/Linux) with strict firmware global boundaries (blocking accidental V8, Node, or browser Web API leaks)
+- [ ] Headless Hermes smoke/integration test runner for PC/CI that boots consumer apps/test suites under real Hermes JS semantics (`HermesInternal`, GC/heap behavior, ES stdlib coverage) and reports structured pass/fail results alongside Vitest
+- [ ] **Mandatory Hardware Validation Gate:** Run a clean-room JS environment probe on a real Roku TV on the LAN to capture exact Hermes runtime globals, supported ES stdlib builtins, and `HermesInternal` keys, and verify the headless PC Hermes runner matches those boundaries
 
 ## Post-`v0.1.0` — Ecosystem Ideas (Exploratory)
 
