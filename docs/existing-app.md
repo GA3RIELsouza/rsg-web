@@ -20,13 +20,13 @@ Ensure your repository uses `@roku-sdk/*` `2.20.0` and `solid-js` `^1.9.17` (pee
 
 ## 2. Option A — Zero-Config Preview CLI (`rsg-web preview`)
 
-If your app exports its root component as `default` or named `App` from `src/index.tsx`, `src/App.tsx`, or `src/main.tsx`, you can launch a preview immediately with no `vite.config.ts` or `index.html`:
+If your app exports its root component as `default`, named `App`, or a `@roku-sdk/rsg-ts` `defineAnchorNode(descriptor, implementation)` tuple from `src/index.tsx`, `src/App.tsx`, or `src/main.tsx` (or any path passed via `--entry <path>`), you can launch a preview immediately with no `vite.config.ts` or `index.html`:
 
 ```bash
 pnpm exec rsg-web preview
 ```
 
-If the discovered entry file does not export a `default` or `App` component function, `rsg-web preview` displays an actionable in-stage Error Overlay listing the module's actual exports and how to export a root component or pass `--entry <path>` (recovering automatically via HMR once fixed).
+If the discovered entry file does not export a `default`/`App` component function or `defineAnchorNode(...)` tuple, `rsg-web preview` displays an actionable in-stage Error Overlay listing the module's actual exports and how to export a root component or pass `--entry <path>` (recovering automatically via HMR once fixed).
 
 Common CLI flags:
 
@@ -50,7 +50,7 @@ pnpm exec rsg-web preview [entry] \
 | `-e, --entry <path>` | Auto-discovered (`src/index.tsx`, `src/App.tsx`, `src/main.tsx`, …) | Root component entry file |
 | `-p, --port <number>` | `5173` | Vite dev server port |
 | `--host [host]` | `localhost` (`0.0.0.0` when flag is passed bare) | Bind host for the dev server |
-| `--pkg-root <dir>` | `public/` (if present) or `cwd` | Base directory for `pkg:/` asset URIs |
+| `--pkg-root <dir>` | `public/` (if present), else `pkg/` (if present), else `cwd` | Base directory for `pkg:/` asset URIs |
 | `--resolution <720p\|1080p>` | Inferred from `manifest` `ui_resolutions`, else `1080p` | Initial TV stage resolution |
 | `--title <name>` | `manifest` `title` or filename | HTML `<title>` and `AppInfo.title` |
 | `--css <path>` | — | Inject custom stylesheet (e.g. `@font-face` or global CSS); repeatable |

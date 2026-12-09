@@ -1,6 +1,18 @@
 import "./runtime/autoInstall";
 
 export {
+  adaptAnchorNodeToComponent,
+  isAnchorNodeTuple,
+  resolvePreviewEntryComponent,
+  type AdaptAnchorNodeOptions,
+  type AnchorNodeDescriptorLike,
+  type AnchorNodeFieldDefaultFn,
+  type AnchorNodeImplementationLike,
+  type AnchorNodeTupleLike,
+  type PreviewRootComponent,
+  type PreviewRootProps,
+} from "./anchorNode";
+export {
   createAnimationController,
   interpolateColorHsv,
   type AnimatableNode,

@@ -136,7 +136,8 @@ Goal: Remove the manual setup cliff between zero-config `rsg-web preview` and a 
 - [x] Wire `loadTsconfigAliases(process.cwd())` into scaffolded `vitest.config.ts` so `tsconfig.json` path aliases work out of the box in Vitest as well as Vite
 - [x] Add `previewHtml` option to `rsgWebPlugin` (enabled as `"preview.html"` in scaffolded `vite.config.ts`) so `GET /` serves `preview.html` (preserving query strings) whenever `<root>/index.html` does not exist
 - [x] Add upfront `@rsg-web/core` resolvability preflight check (`assertCorePackageInstalled`) in `startPreviewServer`, optional `@rsg-web/core` peer metadata in `@rsg-web/vite-plugin`, and `^2.20.0` peer ranges for `@roku-sdk/*` in `@rsg-web/core`
-- [x] Update `docs/existing-app.md`, `docs/testing.md`, and package READMEs to cover `virtual:rsg-web/manifest` types, Diagnostics, Safe-Area Guides, In-HUD Deep-Link/Input testing, `--css`, `previewHtml`, and `rsg-web init`
+- [x] Add native `@roku-sdk/rsg-ts` `defineAnchorNode(descriptor, implementation)` tuple support (`isAnchorNodeTuple`, `adaptAnchorNodeToComponent`, `resolvePreviewEntryComponent`) across `rsg-web preview` and `rsg-web init`, plus `pkg/` directory auto-discovery (`public/` → `pkg/` → `cwd`) and automatic `publicDir` wiring in scaffolded `vite.config.ts`
+- [x] Update `docs/existing-app.md`, `docs/testing.md`, and package READMEs to cover `virtual:rsg-web/manifest` types, Diagnostics, Safe-Area Guides, In-HUD Deep-Link/Input testing, `--css`, `previewHtml`, `defineAnchorNode`, and `rsg-web init`
 
 ## Release — `v0.1.0` Public Launch (Next Priority)
 

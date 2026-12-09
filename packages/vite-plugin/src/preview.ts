@@ -100,7 +100,7 @@ export function formatCliHelp(): string {
     "  -e, --entry <path>            Entry component file (auto-discovers src/index.tsx, src/App.tsx, src/main.tsx)",
     "  -p, --port <number>           Dev server port (default: 5173)",
     "      --host [host]             Host to bind (default: localhost)",
-    "      --pkg-root <dir>          Base directory for pkg:/ assets (default: public/ or cwd)",
+    "      --pkg-root <dir>          Base directory for pkg:/ assets (default: public/, pkg/, or cwd)",
     "      --resolution <720p|1080p> Stage resolution (default: inferred from manifest ui_resolutions or 1080p)",
     "      --title <name>            Override HTML <title> and AppInfo.title",
     "      --css <path>              Inject custom stylesheet (e.g. @font-face); repeatable",
@@ -112,7 +112,7 @@ export function formatCliHelp(): string {
     "",
     "Init options (run `rsg-web init --help` for details):",
     "  -e, --entry <path>            Root component entry file (auto-discovers or defaults to src/App.tsx)",
-    "      --pkg-root <dir>          Base directory for pkg:/ assets (default: public/ if present)",
+    "      --pkg-root <dir>          Base directory for pkg:/ assets (default: public/ or pkg/ if present)",
     "      --playwright              Also scaffold playwright.config.ts and tests/visual/stage.spec.ts",
     "      --dry-run                 Print planned file actions without writing to disk",
     "      --force                   Overwrite existing files instead of skipping them",
@@ -328,9 +328,11 @@ export function discoverPkgRoot(cwd: string, explicitPkgRoot?: string): string {
   if (explicitPkgRoot) {
     return path.resolve(baseDir, explicitPkgRoot);
   }
-  const publicDir = path.join(baseDir, "public");
-  if (fs.existsSync(publicDir) && fs.statSync(publicDir).isDirectory()) {
-    return publicDir;
+  for (const candidate of ["public", "pkg"]) {
+    const candidateDir = path.join(baseDir, candidate);
+    if (fs.existsSync(candidateDir) && fs.statSync(candidateDir).isDirectory()) {
+      return candidateDir;
+    }
   }
   return baseDir;
 }
@@ -475,6 +477,7 @@ export function createVirtualBootstrapCode(options: VirtualBootstrapCodeOptions)
     "dispatchRuntimeInput",
     "dispatchRuntimeLaunchParams",
     "mountRsgApp",
+    "resolvePreviewEntryComponent",
     "type DevHudStateSnapshot",
   ];
 
@@ -525,9 +528,10 @@ export function createVirtualBootstrapCode(options: VirtualBootstrapCodeOptions)
     "function createInvalidEntryError(mod: Record<string, unknown>): Error {",
     "  const exported = formatModuleExports(mod);",
     "  const err = new Error(",
-    '    `[rsg-web preview] Entry "${ENTRY_DISPLAY_PATH}" does not export a root component function.\\n` +',
+    '    `[rsg-web preview] Entry "${ENTRY_DISPLAY_PATH}" does not export a root component function or defineAnchorNode() tuple.\\n` +',
     '      `Exported keys: ${exported}.\\n` +',
-    '      "Export a root component as `export default function App(...)` or `export function App(...)`, " +',
+    '      "Export a root component as `export default function App(...)`, `export function App(...)`, " +',
+    '      "or `export default defineAnchorNode(descriptor, Component)`, " +',
     '      "or pass `--entry <path>` pointing to the component file (e.g. `rsg-web preview --entry src/App.tsx`)."',
     "  );",
     '  err.name = "InvalidPreviewEntryError";',
@@ -548,11 +552,7 @@ export function createVirtualBootstrapCode(options: VirtualBootstrapCodeOptions)
     "  mod: Record<string, unknown>,",
     "  savedHudState?: DevHudStateSnapshot | null",
     "): () => DevHudStateSnapshot | null {",
-    '  const TargetApp = typeof mod.default === "function"',
-    "    ? (mod.default as (props: Record<string, unknown>) => any)",
-    '    : typeof mod.App === "function"',
-    "      ? (mod.App as (props: Record<string, unknown>) => any)",
-    "      : null;",
+    "  const TargetApp = resolvePreviewEntryComponent(mod);",
     "",
     "  const [keyEvent, setKeyEvent] = createSignal<RemoteKeyEvent | null>(null);",
     "  const [focusActive, setFocusActive] = createSignal(true);",

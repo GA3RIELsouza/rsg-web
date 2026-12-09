@@ -17,6 +17,7 @@ import {
   assertCorePackageInstalled,
   createVirtualBootstrapCode,
   createVirtualPreviewHtml,
+  discoverPkgRoot,
   formatCliHelp,
   parsePreviewCliArgs,
   resolvePreviewCssPaths,
@@ -580,6 +581,25 @@ describe("Phase 13 — Custom Preview CSS (--css) & Consumer Scaffolding (rsg-we
       const existingIndexReq = { url: "/", method: "GET" };
       middleware(existingIndexReq, {}, () => {});
       expect(existingIndexReq.url).toBe("/");
+    });
+
+    it("auto-discovers pkg/ when public/ is absent and sets publicDir in scaffolded vite.config.ts", () => {
+      const dir = createTempDir("rsg-web-pkg-dir-");
+      fs.mkdirSync(path.join(dir, "pkg", "images"), { recursive: true });
+      fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "src", "App.tsx"), "export default function App() { return null; }\n");
+
+      expect(discoverPkgRoot(dir)).toBe(path.join(dir, "pkg"));
+
+      const scaffolded = scaffoldRsgProject({ cwd: dir });
+      expect(scaffolded.pkgRootOption).toBe("pkg");
+      const viteConfig = fs.readFileSync(path.join(dir, "vite.config.ts"), "utf8");
+      expect(viteConfig).toContain('publicDir: "pkg"');
+      expect(viteConfig).toContain('pkgRoot: "pkg"');
+
+      // public/ still takes precedence over pkg/ when both exist.
+      fs.mkdirSync(path.join(dir, "public"), { recursive: true });
+      expect(discoverPkgRoot(dir)).toBe(path.join(dir, "public"));
     });
   });
 });
