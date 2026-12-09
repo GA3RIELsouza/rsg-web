@@ -9,6 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **@rsg-web/core**
+  - **Dev HUD Debugging Suite & Keyboard Bridge Input Safety (Phase 8):**
+    - Updated `createKeyboardFocusBridge` (`input/focusBridge.ts`) to ignore editable targets (`<input>`, `<textarea>`, `<select>`, and `[contenteditable]` hosts/descendants) by default (`ignoreEditableTargets?: boolean`, default `true`), exported `DEFAULT_KEY_MAP`, and added inspection/event-stream hooks (`getFocusActive`, `getHandledKeys`, `getKeyMap`, `onKeyAttempt` emitting `handled` / `blocked_focus_inactive` / `unhandled_key` records).
+    - Exposed `getRuntimeRegistry()` from `runtime/shims.ts` for uniform browser (`localStorage`) and in-memory fallback registry inspection.
+    - Split Dev HUD into modular panels under `packages/core/src/hud/` (`Inspector`, `Focus`, and `Registry` tabs with backward-compatible `activeTab` persistence in `hud.getState()` / `hud.restoreState()`), plus a collapsible desktop-to-remote **Keyboard Shortcuts** cheat sheet.
+    - Added **Focus & Input Debugger** tab displaying live `focusActive` badge, current `handledKeys` map, clickable focused ancestor chain breadcrumbs, and a 50-entry timestamped remote key-event stream with Clear control.
+    - Added **Registry Inspector** tab to list sections/keys, live-edit values inline, add new `(section, key, value)` entries, delete keys, clear individual sections, or clear the entire registry without leaking keystrokes to the app.
+    - Upgraded **Node Inspector** with live case-insensitive SceneGraph tree search/filter (by tag, `id`, or `text`, preserving ancestor chains and match counts), a dedicated `Runtime Fields:` section displaying `HostNode.runtimeFields` (Poster `loadStatus`/bitmap dimensions, Video/Audio `state`/`position`/`duration`), and quick actions to toggle `visible` (with `host.resyncAll()`) and copy the readable root-to-node path.
   - **Real-app onboarding, Error Overlay, HMR & runtime singletons (Phase 7):**
     - Updated `createAppInfoShim` and `RuntimeShimOptions` (`manifest`, `launchParams`) to populate `AppInfo` (`title`, `subtitle`, `version` from `major_version`/`minor_version`/`build_version`) and `getManifestValue(key)` returning `string | null`.
     - Added clean-room browser shims for `Input` (`dispatchRuntimeInput`, `dispatchRuntimeVoiceInput`, `getLastVoiceInputStatus`), `LaunchConfig` (`dispatchRuntimeLaunchParams`), `SignalBeacon`, `AppManager`, and read-only `ChannelStore`, plus actionable error guidance for unknown singletons referencing `runtime.singletons`.

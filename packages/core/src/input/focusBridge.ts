@@ -1,10 +1,27 @@
 import { RemoteKey, type RemoteKeyEvent, type RemoteKeyName } from "@roku-sdk/interfaces";
 
+export type KeyboardBridgeEventSource = "keyboard" | "programmatic";
+
+export type KeyboardBridgeEventOutcome =
+  | "handled"
+  | "blocked_focus_inactive"
+  | "unhandled_key";
+
+export interface KeyboardBridgeEventRecord {
+  timestamp: number;
+  key: RemoteKeyName;
+  press: boolean;
+  source: KeyboardBridgeEventSource;
+  outcome: KeyboardBridgeEventOutcome;
+}
+
 export interface KeyboardFocusBridgeOptions {
   onKeyEvent: (event: RemoteKeyEvent) => void;
   isFocusActive?: () => boolean;
   getHandledKeys?: () => Record<string, boolean> | undefined;
   keyMap?: Record<string, RemoteKeyName>;
+  /** Ignore keyboard events originating from editable controls (default: true). */
+  ignoreEditableTargets?: boolean;
 }
 
 export interface KeyboardFocusBridge {
@@ -12,9 +29,13 @@ export interface KeyboardFocusBridge {
   detach: () => void;
   dispatchKey: (key: RemoteKeyName, press: boolean) => boolean;
   mapKeyboardEvent: (event: Pick<KeyboardEvent, "key" | "code">) => RemoteKeyName | undefined;
+  getFocusActive: () => boolean;
+  getHandledKeys: () => Record<string, boolean> | undefined;
+  getKeyMap: () => Record<string, RemoteKeyName>;
+  onKeyAttempt: (listener: (entry: KeyboardBridgeEventRecord) => void) => () => void;
 }
 
-const DEFAULT_KEY_MAP: Record<string, RemoteKeyName> = {
+export const DEFAULT_KEY_MAP: Record<string, RemoteKeyName> = {
   ArrowUp: RemoteKey.Up,
   ArrowDown: RemoteKey.Down,
   ArrowLeft: RemoteKey.Left,
@@ -31,11 +52,107 @@ const DEFAULT_KEY_MAP: Record<string, RemoteKeyName> = {
   "-": "Lit_-",
 };
 
+function isEditableNode(node: unknown): boolean {
+  if (!node || typeof node !== "object" || !("nodeType" in node)) {
+    return false;
+  }
+
+  let el: HTMLElement | null =
+    (node as Node).nodeType === 1
+      ? (node as HTMLElement)
+      : (node as Node).parentElement;
+
+  while (el) {
+    const tag = el.tagName?.toUpperCase();
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+      return true;
+    }
+
+    const ceAttr =
+      typeof el.getAttribute === "function" ? el.getAttribute("contenteditable") : null;
+    if (ceAttr !== null) {
+      const normalized = ceAttr.trim().toLowerCase();
+      if (normalized === "false") {
+        return false;
+      }
+      if (normalized === "" || normalized === "true" || normalized === "plaintext-only") {
+        return true;
+      }
+    }
+
+    if (el.isContentEditable) {
+      return true;
+    }
+
+    el = el.parentElement;
+  }
+
+  return false;
+}
+
+function isEditableEventTarget(event: Event, attachTarget: EventTarget): boolean {
+  const target = event.target;
+  if (isEditableNode(target)) {
+    return true;
+  }
+
+  // Fallback to document.activeElement when events are dispatched on window/document/body.
+  const isNonSpecificTarget =
+    !target ||
+    typeof target !== "object" ||
+    !("nodeType" in target) ||
+    (target as Node).nodeType === 9 ||
+    ((target as Node).nodeType === 1 &&
+      ((target as HTMLElement).tagName?.toUpperCase() === "BODY" ||
+        (target as HTMLElement).tagName?.toUpperCase() === "HTML"));
+
+  if (!isNonSpecificTarget) {
+    return false;
+  }
+
+  const targetAsWin = target as Window | null | undefined;
+  const attachAsWin = attachTarget as Window | null | undefined;
+  const targetAsDoc = target as Document | null | undefined;
+  const doc: Document | null =
+    targetAsDoc && "activeElement" in targetAsDoc
+      ? targetAsDoc
+      : targetAsWin?.document ??
+        attachAsWin?.document ??
+        (typeof document !== "undefined" ? document : null);
+
+  return isEditableNode(doc?.activeElement);
+}
+
 export function createKeyboardFocusBridge(
   options: KeyboardFocusBridgeOptions
 ): KeyboardFocusBridge {
   const keyMap = { ...DEFAULT_KEY_MAP, ...options.keyMap };
+  const ignoreEditableTargets = options.ignoreEditableTargets !== false;
+  const attemptListeners = new Set<(entry: KeyboardBridgeEventRecord) => void>();
   let cleanup: (() => void) | undefined;
+
+  const getFocusActive = (): boolean => {
+    return options.isFocusActive ? Boolean(options.isFocusActive()) : true;
+  };
+
+  const getHandledKeys = (): Record<string, boolean> | undefined => {
+    const handled = options.getHandledKeys?.();
+    return handled ? { ...handled } : undefined;
+  };
+
+  const getKeyMap = (): Record<string, RemoteKeyName> => {
+    return { ...keyMap };
+  };
+
+  const emitAttempt = (entry: KeyboardBridgeEventRecord) => {
+    for (const listener of attemptListeners) {
+      try {
+        listener(entry);
+      } catch {
+        // Keep key dispatch resilient to observer errors.
+      }
+    }
+  };
 
   const mapKeyboardEvent = (
     event: Pick<KeyboardEvent, "key" | "code">
@@ -43,28 +160,61 @@ export function createKeyboardFocusBridge(
     return keyMap[event.key];
   };
 
-  const dispatchKey = (key: RemoteKeyName, press: boolean): boolean => {
-    if (options.isFocusActive && !options.isFocusActive()) {
+  const dispatchKeyInternal = (
+    key: RemoteKeyName,
+    press: boolean,
+    source: KeyboardBridgeEventSource
+  ): boolean => {
+    const timestamp = Date.now();
+    if (!getFocusActive()) {
+      emitAttempt({
+        timestamp,
+        key,
+        press,
+        source,
+        outcome: "blocked_focus_inactive",
+      });
       return false;
     }
     const handledKeys = options.getHandledKeys?.();
     if (handledKeys && !handledKeys[key]) {
+      emitAttempt({
+        timestamp,
+        key,
+        press,
+        source,
+        outcome: "unhandled_key",
+      });
       return false;
     }
     options.onKeyEvent({ key, press });
+    emitAttempt({
+      timestamp,
+      key,
+      press,
+      source,
+      outcome: "handled",
+    });
     return true;
+  };
+
+  const dispatchKey = (key: RemoteKeyName, press: boolean): boolean => {
+    return dispatchKeyInternal(key, press, "programmatic");
   };
 
   const attach = (target: EventTarget = window): (() => void) => {
     detach();
 
     const handleKey = (press: boolean) => (rawEvent: Event) => {
+      if (ignoreEditableTargets && isEditableEventTarget(rawEvent, target)) {
+        return;
+      }
       const event = rawEvent as KeyboardEvent;
       const mapped = mapKeyboardEvent(event);
       if (!mapped) {
         return;
       }
-      if (dispatchKey(mapped, press)) {
+      if (dispatchKeyInternal(mapped, press, "keyboard")) {
         event.preventDefault();
       }
     };
@@ -87,10 +237,21 @@ export function createKeyboardFocusBridge(
     cleanup?.();
   };
 
+  const onKeyAttempt = (listener: (entry: KeyboardBridgeEventRecord) => void): (() => void) => {
+    attemptListeners.add(listener);
+    return () => {
+      attemptListeners.delete(listener);
+    };
+  };
+
   return {
     attach,
     detach,
     dispatchKey,
     mapKeyboardEvent,
+    getFocusActive,
+    getHandledKeys,
+    getKeyMap,
+    onKeyAttempt,
   };
 }

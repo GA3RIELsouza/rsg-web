@@ -57,11 +57,16 @@ export {
   type DevHudOptions,
   type DevHudResolution,
   type DevHudStateSnapshot,
+  type DevHudTab,
   type DeviceProfilePreset,
   type StageResolutionPreset,
 } from "./hud";
 export {
   createKeyboardFocusBridge,
+  DEFAULT_KEY_MAP,
+  type KeyboardBridgeEventOutcome,
+  type KeyboardBridgeEventRecord,
+  type KeyboardBridgeEventSource,
   type KeyboardFocusBridge,
   type KeyboardFocusBridgeOptions,
 } from "./input/focusBridge";
@@ -105,6 +110,7 @@ export {
   getLastVoiceInputStatus,
   getRuntimeAppInfo,
   getRuntimeDeviceInfo,
+  getRuntimeRegistry,
   installRuntimeShims,
   updateRuntimeDeviceInfo,
   updateRuntimeResolution,

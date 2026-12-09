@@ -85,16 +85,16 @@ Goal: Make dropping `rsg-web` into any real-world RSG 2.0 repository work cleanl
 - [x] In-stage Error Overlay & SolidJS error boundary in `mountRsgApp`: catch render, effect, and runtime errors and render readable stack traces with a retry/reload control over the stage instead of failing silently to a blank black screen
 - [x] Clean HMR remounting (`import.meta.hot` dispose/remount in `rsg-web preview` and a reusable helper for custom entries) that preserves Dev HUD state (open drawer, resolution, device profile, focus-bounds overlay) across `.tsx` edits without full page reloads
 
-## Phase 8 — Dev HUD Debugging Suite (Next Priority)
+## Phase 8 — Dev HUD Debugging Suite (Complete)
 
 Goal: Turn the collapsible Dev HUD into a full local TV debugger for diagnosing D-pad focus issues, persistent registry state, media playback, and SceneGraph trees.
 
-- [ ] Keyboard bridge input safety & discoverability: ignore desktop shortcut interception in `createKeyboardFocusBridge` when focus is inside `<input>`, `<textarea>`, `<select>`, or `[contenteditable]` elements, and add a desktop-to-remote shortcut cheat sheet in the HUD
-- [ ] Focus & Input Debugger panel in `attachDevHud`: live `focusActive` indicator, current `handledKeys` map, focused ancestor chain, and a timestamped remote key-event stream (showing handled vs blocked by `focusActive` vs unhandled by `handledKeys`)
-- [ ] Registry Inspector (`rsg-web:registry:*`): browse sections/keys, live-edit values, add/delete entries, and clear individual sections or the full registry directly from the HUD
-- [ ] Node Inspector upgrades: display `HostNode.runtimeFields` (Poster `loadStatus` / bitmap dimensions, Video/Audio `state` / `position` / `duration`), live SceneGraph tree search/filter by tag/id/text, and quick actions (toggle `visible`, copy node path)
+- [x] Keyboard bridge input safety & discoverability: ignore desktop shortcut interception in `createKeyboardFocusBridge` when focus is inside `<input>`, `<textarea>`, `<select>`, or `[contenteditable]` elements, and add a desktop-to-remote shortcut cheat sheet in the HUD
+- [x] Focus & Input Debugger panel in `attachDevHud`: live `focusActive` indicator, current `handledKeys` map, focused ancestor chain, and a timestamped remote key-event stream (showing handled vs blocked by `focusActive` vs unhandled by `handledKeys`)
+- [x] Registry Inspector (`rsg-web:registry:*`): browse sections/keys, live-edit values, add/delete entries, and clear individual sections or the full registry directly from the HUD
+- [x] Node Inspector upgrades: display `HostNode.runtimeFields` (Poster `loadStatus` / bitmap dimensions, Video/Audio `state` / `position` / `duration`), live SceneGraph tree search/filter by tag/id/text, and quick actions (toggle `visible`, copy node path)
 
-## Phase 9 — Consumer Testing Utilities & Onboarding Docs
+## Phase 9 — Consumer Testing Utilities & Onboarding Docs (Next Priority)
 
 Goal: Make automated unit/visual testing and team adoption in external RSG 2.0 repositories straightforward and well-documented before tagging `v0.1.0`.
 

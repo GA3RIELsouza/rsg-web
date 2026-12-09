@@ -5,6 +5,11 @@ import {
   type RemoteKeyName,
 } from "@roku-sdk/interfaces";
 
+import { createFocusTab } from "./hud/focusTab";
+import { createInspectorTab } from "./hud/inspectorTab";
+import { createRegistryTab } from "./hud/registryTab";
+import { createShortcutsSection } from "./hud/shortcuts";
+import { findFocusedNode, isNodeInTree } from "./hud/utils";
 import type { KeyboardFocusBridge } from "./input/focusBridge";
 import { measureNodeInStage } from "./layoutGroup";
 import type { HostNode } from "./nodes";
@@ -66,6 +71,8 @@ export const DEFAULT_DEVICE_PROFILES: DeviceProfilePreset[] = [
 
 export type StageResolutionPreset = "1080p" | "720p";
 
+export type DevHudTab = "inspector" | "focus" | "registry";
+
 export interface DevHudResolution {
   width: number;
   height: number;
@@ -77,6 +84,7 @@ export interface DevHudStateSnapshot {
   resolution: { width: number; height: number };
   activeProfileId: string;
   focusBoundsEnabled: boolean;
+  activeTab?: DevHudTab;
 }
 
 export interface DevHudOptions {
@@ -85,6 +93,7 @@ export interface DevHudOptions {
   focusBridge?: KeyboardFocusBridge;
   defaultOpen?: boolean;
   defaultFocusBounds?: boolean;
+  defaultTab?: DevHudTab;
   /** Optional saved HUD state snapshot to restore immediately (used across HMR remounts). */
   initialState?: Partial<DevHudStateSnapshot>;
   toggleKey?: string | null;
@@ -98,6 +107,8 @@ export interface DevHudHandle {
   isOpen: () => boolean;
   setOpen: (open: boolean) => void;
   toggle: () => void;
+  getActiveTab: () => DevHudTab;
+  setActiveTab: (tab: DevHudTab) => void;
   isFocusBoundsEnabled: () => boolean;
   setFocusBoundsEnabled: (enabled: boolean) => void;
   isPickerActive: () => boolean;
@@ -112,59 +123,6 @@ export interface DevHudHandle {
   restoreState: (state: Partial<DevHudStateSnapshot>) => void;
   refreshTree: () => void;
   destroy: () => void;
-}
-
-function findFocusedNode(node: HostNode): HostNode | null {
-  if (node.focused) {
-    return node;
-  }
-  for (const child of node.children) {
-    const found = findFocusedNode(child);
-    if (found) {
-      return found;
-    }
-  }
-  return null;
-}
-
-function isNodeInTree(root: HostNode, target: HostNode): boolean {
-  if (root === target) {
-    return true;
-  }
-  for (const child of root.children) {
-    if (isNodeInTree(child, target)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function formatPropValue(value: unknown): string {
-  if (value === null) {
-    return "null";
-  }
-  if (value === undefined) {
-    return "undefined";
-  }
-  if (typeof value === "string") {
-    return JSON.stringify(value);
-  }
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-  if (typeof value === "object") {
-    if ("tag" in value && "ref" in value && "props" in value) {
-      const node = value as HostNode;
-      const id = typeof node.props.id === "string" && node.props.id ? `#${node.props.id}` : "";
-      return `<${node.tag}${id}>`;
-    }
-    try {
-      return JSON.stringify(value);
-    } catch {
-      return "[Object]";
-    }
-  }
-  return String(value);
 }
 
 function detectInitialProfileId(profiles: DeviceProfilePreset[]): string {
@@ -272,6 +230,7 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     options.profiles && options.profiles.length > 0 ? options.profiles : DEFAULT_DEVICE_PROFILES;
 
   let open = options.defaultOpen === true;
+  let activeTab: DevHudTab = options.defaultTab ?? "inspector";
   let focusBoundsEnabled = options.defaultFocusBounds === true;
   let pickerActive = false;
   let activeProfileId = detectInitialProfileId(profiles);
@@ -324,12 +283,12 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     top: "12px",
     right: "12px",
     bottom: "52px",
-    width: "340px",
+    width: "360px",
     maxWidth: "calc(100% - 24px)",
     pointerEvents: "auto",
     display: open ? "flex" : "none",
     flexDirection: "column",
-    gap: "10px",
+    gap: "8px",
     padding: "12px",
     borderRadius: "10px",
     border: "1px solid rgba(148, 163, 184, 0.25)",
@@ -372,7 +331,7 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
   Object.assign(controlsSection.style, {
     display: "flex",
     flexDirection: "column",
-    gap: "8px",
+    gap: "6px",
   });
 
   const toolbarRow = doc.createElement("div");
@@ -563,47 +522,127 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
   );
   utilRow.appendChild(createRemoteButton(doc, "-", "Lit_-", triggerRemoteKey, remoteDisabled));
   remoteSection.appendChild(utilRow);
+
+  const shortcutsSection = createShortcutsSection(doc, { focusBridge, toggleKey });
+  remoteSection.appendChild(shortcutsSection.element);
   panel.appendChild(remoteSection);
 
-  const treeTitle = doc.createElement("div");
-  treeTitle.textContent = "SceneGraph Tree";
-  Object.assign(treeTitle.style, { fontSize: "11px", color: "#94a3b8", fontWeight: "600" });
-  panel.appendChild(treeTitle);
-
-  const treeList = doc.createElement("div");
-  treeList.dataset.rsgHudTree = "";
-  Object.assign(treeList.style, {
-    flex: "1 1 0",
-    minHeight: "100px",
-    overflowY: "auto",
-    padding: "6px",
-    borderRadius: "6px",
-    background: "rgba(2, 6, 23, 0.7)",
-    border: "1px solid rgba(148, 163, 184, 0.16)",
+  // Navigation Tabs (Inspector / Focus / Registry)
+  const tabsBar = doc.createElement("div");
+  tabsBar.dataset.rsgHudTabs = "";
+  tabsBar.setAttribute("role", "tablist");
+  Object.assign(tabsBar.style, {
+    display: "grid",
+    gridTemplateColumns: "repeat(3, 1fr)",
+    gap: "4px",
   });
-  panel.appendChild(treeList);
 
-  const propsBox = doc.createElement("pre");
-  propsBox.dataset.rsgHudProps = "";
-  Object.assign(propsBox.style, {
-    margin: "0",
-    maxHeight: "130px",
-    overflowY: "auto",
-    padding: "8px",
-    borderRadius: "6px",
-    background: "rgba(2, 6, 23, 0.85)",
-    border: "1px solid rgba(148, 163, 184, 0.16)",
-    fontSize: "11px",
-    lineHeight: "1.35",
-    color: "#cbd5e1",
-    whiteSpace: "pre-wrap",
-    wordBreak: "break-word",
+  const tabDefinitions: Array<{ id: DevHudTab; label: string }> = [
+    { id: "inspector", label: "Inspector" },
+    { id: "focus", label: "Focus" },
+    { id: "registry", label: "Registry" },
+  ];
+  const tabButtons = new Map<DevHudTab, HTMLButtonElement>();
+
+  for (const def of tabDefinitions) {
+    const btn = doc.createElement("button");
+    btn.type = "button";
+    btn.tabIndex = -1;
+    btn.setAttribute("role", "tab");
+    btn.textContent = def.label;
+    btn.dataset.rsgHudTab = def.id;
+    Object.assign(btn.style, {
+      padding: "5px 6px",
+      borderRadius: "6px",
+      border: "1px solid rgba(148, 163, 184, 0.25)",
+      background: "rgba(30, 41, 59, 0.85)",
+      color: "#cbd5e1",
+      fontSize: "11px",
+      fontWeight: "600",
+      cursor: "pointer",
+    });
+    btn.addEventListener("mousedown", (e) => e.preventDefault());
+    btn.addEventListener("click", () => {
+      setActiveTab(def.id);
+    });
+    tabButtons.set(def.id, btn);
+    tabsBar.appendChild(btn);
+  }
+  panel.appendChild(tabsBar);
+
+  // Tab Panels
+  const inspectorTab = createInspectorTab({
+    doc,
+    host,
+    getSelectedNode: () => selectedNode,
+    setSelectedNode: (node) => {
+      selectedNode = node;
+    },
+    onMutated: () => {
+      refreshTree();
+    },
   });
-  panel.appendChild(propsBox);
+
+  const focusTab = createFocusTab({
+    doc,
+    host,
+    focusBridge,
+    onSelectNode: (node) => {
+      selectedNode = isNodeInTree(host.rootNode, node) ? node : null;
+      setActiveTab("inspector");
+    },
+    onEventRecorded: () => {
+      if (!destroyed && open && activeTab === "focus") {
+        focusTab.render();
+      }
+    },
+  });
+
+  const registryTab = createRegistryTab(doc);
+
+  panel.appendChild(inspectorTab.element);
+  panel.appendChild(focusTab.element);
+  panel.appendChild(registryTab.element);
 
   hudRoot.appendChild(panel);
   hudRoot.appendChild(toggleBtn);
   stage.wrapper.appendChild(hudRoot);
+
+  const updateTabUi = () => {
+    panel.dataset.rsgHudActiveTab = activeTab;
+    for (const [id, btn] of tabButtons.entries()) {
+      const isCurrent = id === activeTab;
+      btn.dataset.rsgHudTabActive = String(isCurrent);
+      btn.setAttribute("aria-selected", String(isCurrent));
+      btn.style.border = isCurrent ? "1px solid #38bdf8" : "1px solid rgba(148, 163, 184, 0.25)";
+      btn.style.background = isCurrent ? "rgba(14, 165, 233, 0.26)" : "rgba(30, 41, 59, 0.85)";
+      btn.style.color = isCurrent ? "#f8fafc" : "#cbd5e1";
+    }
+    inspectorTab.element.style.display = activeTab === "inspector" ? "flex" : "none";
+    focusTab.element.style.display = activeTab === "focus" ? "flex" : "none";
+    registryTab.element.style.display = activeTab === "registry" ? "flex" : "none";
+  };
+
+  const renderActiveTab = (includeRegistry: boolean) => {
+    if (activeTab === "inspector") {
+      inspectorTab.render();
+    } else if (activeTab === "focus") {
+      focusTab.render();
+    } else if (includeRegistry) {
+      registryTab.render();
+    }
+  };
+
+  const setActiveTab = (tab: DevHudTab) => {
+    if (destroyed) {
+      return;
+    }
+    activeTab = tab;
+    updateTabUi();
+    if (open) {
+      renderActiveTab(true);
+    }
+  };
 
   const updateCommitStats = () => {
     const stats = host.getStats();
@@ -699,7 +738,9 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
   };
 
   const isInsideHud = (target: EventTarget | null): boolean => {
-    return Boolean(target && typeof target === "object" && "nodeType" in target && hudRoot.contains(target as Node));
+    return Boolean(
+      target && typeof target === "object" && "nodeType" in target && hudRoot.contains(target as Node)
+    );
   };
 
   const onStagePickMove = (event: MouseEvent) => {
@@ -728,10 +769,12 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     setPickerActive(false);
     if (picked) {
       selectedNode = picked;
+      activeTab = "inspector";
+      updateTabUi();
       if (!open) {
         setOpen(true);
       } else {
-        renderTree();
+        inspectorTab.render();
       }
     }
   };
@@ -804,7 +847,8 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
       stage.stage.appendChild(focusRingEl);
     }
 
-    const idText = typeof focused.props.id === "string" && focused.props.id ? `#${focused.props.id}` : "";
+    const idText =
+      typeof focused.props.id === "string" && focused.props.id ? `#${focused.props.id}` : "";
     focusRingEl.dataset.rsgHudFocusedId =
       typeof focused.props.id === "string" ? focused.props.id : "";
     Object.assign(focusRingEl.style, {
@@ -823,97 +867,6 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     });
   };
 
-  const renderProps = (target: HostNode | null) => {
-    if (!target) {
-      propsBox.textContent = "Select a node to inspect props.";
-      return;
-    }
-    const id = typeof target.props.id === "string" && target.props.id ? `#${target.props.id}` : "";
-    const lines: string[] = [`<${target.tag}${id}>${target.focused ? " [FOCUSED]" : ""}`];
-    const entries = Object.entries(target.props);
-    if (entries.length === 0) {
-      lines.push("  (no props)");
-    } else {
-      for (const [k, v] of entries) {
-        lines.push(`  ${k}: ${formatPropValue(v)}`);
-      }
-    }
-    propsBox.textContent = lines.join("\n");
-  };
-
-  const renderTree = () => {
-    treeList.innerHTML = "";
-    if (selectedNode && !isNodeInTree(host.rootNode, selectedNode)) {
-      selectedNode = null;
-    }
-
-    const focused = findFocusedNode(host.rootNode);
-    const activeInspectNode = selectedNode ?? focused;
-
-    const appendRows = (node: HostNode, depth: number) => {
-      const row = doc.createElement("div");
-      const id = typeof node.props.id === "string" ? node.props.id : "";
-      row.dataset.rsgHudNode = "";
-      row.dataset.rsgHudNodeTag = node.tag;
-      if (id) {
-        row.dataset.rsgHudNodeId = id;
-      }
-      row.dataset.rsgHudNodeFocused = String(node.focused);
-
-      const isSelected = node === activeInspectNode;
-      row.dataset.rsgHudNodeSelected = String(isSelected);
-      Object.assign(row.style, {
-        padding: "2px 6px",
-        paddingLeft: `${6 + depth * 12}px`,
-        borderRadius: "4px",
-        cursor: "pointer",
-        display: "flex",
-        alignItems: "center",
-        gap: "6px",
-        background: node.focused
-          ? "rgba(56, 189, 248, 0.22)"
-          : isSelected
-            ? "rgba(148, 163, 184, 0.18)"
-            : "transparent",
-        color: node.props.visible === false ? "#64748b" : node.isMetadata ? "#a78bfa" : "#e2e8f0",
-      });
-
-      const labelSpan = doc.createElement("span");
-      labelSpan.textContent = id ? `<${node.tag}> #${id}` : `<${node.tag}>`;
-      row.appendChild(labelSpan);
-
-      if (node.focused) {
-        const badge = doc.createElement("span");
-        badge.textContent = "FOCUSED";
-        Object.assign(badge.style, {
-          fontSize: "9px",
-          padding: "1px 4px",
-          borderRadius: "3px",
-          background: "#0284c7",
-          color: "#ffffff",
-          fontWeight: "700",
-        });
-        row.appendChild(badge);
-      }
-
-      row.addEventListener("click", () => {
-        selectedNode = node;
-        renderTree();
-      });
-
-      treeList.appendChild(row);
-      for (const child of node.children) {
-        appendRows(child, depth + 1);
-      }
-    };
-
-    for (const child of host.rootNode.children) {
-      appendRows(child, 0);
-    }
-
-    renderProps(activeInspectNode);
-  };
-
   const refreshTree = () => {
     if (destroyed) {
       return;
@@ -922,7 +875,8 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     updateResolutionButtons();
     renderFocusRing();
     if (open) {
-      renderTree();
+      // Avoid rebuilding Registry inline editor inputs on unrelated SceneGraph commits.
+      renderActiveTab(false);
     }
   };
 
@@ -930,7 +884,7 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     open = next;
     updateToggleLabel();
     if (open) {
-      renderTree();
+      renderActiveTab(true);
     }
   };
 
@@ -946,8 +900,8 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
 
   const selectNode = (node: HostNode | null) => {
     selectedNode = node && isNodeInTree(host.rootNode, node) ? node : null;
-    if (open) {
-      renderTree();
+    if (open && activeTab === "inspector") {
+      inspectorTab.render();
     }
   };
 
@@ -1012,12 +966,18 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     renderFocusRing();
   });
 
-  const getState = (): DevHudStateSnapshot => ({
-    isOpen: open,
-    resolution: { width: stage.width, height: stage.height },
-    activeProfileId,
-    focusBoundsEnabled,
-  });
+  const getState = (): DevHudStateSnapshot => {
+    const snapshot: DevHudStateSnapshot = {
+      isOpen: open,
+      resolution: { width: stage.width, height: stage.height },
+      activeProfileId,
+      focusBoundsEnabled,
+    };
+    if (activeTab !== "inspector") {
+      snapshot.activeTab = activeTab;
+    }
+    return snapshot;
+  };
 
   const restoreState = (state: Partial<DevHudStateSnapshot>) => {
     if (destroyed || !state) {
@@ -1039,10 +999,19 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     if (typeof state.focusBoundsEnabled === "boolean") {
       setFocusBoundsEnabled(state.focusBoundsEnabled);
     }
+    if (
+      state.activeTab === "inspector" ||
+      state.activeTab === "focus" ||
+      state.activeTab === "registry"
+    ) {
+      setActiveTab(state.activeTab);
+    }
     if (typeof state.isOpen === "boolean") {
       setOpen(state.isOpen);
     }
   };
+
+  updateTabUi();
 
   if (options.initialState) {
     restoreState(options.initialState);
@@ -1051,12 +1020,17 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
   updateToggleLabel();
   updatePickerUi();
   refreshTree();
+  if (open && activeTab === "registry") {
+    registryTab.render();
+  }
 
   return {
     element: hudRoot,
     isOpen: () => open,
     setOpen,
     toggle,
+    getActiveTab: () => activeTab,
+    setActiveTab,
     isFocusBoundsEnabled: () => focusBoundsEnabled,
     setFocusBoundsEnabled,
     isPickerActive: () => pickerActive,
@@ -1080,6 +1054,8 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
       }
       setPickerActive(false);
       destroyed = true;
+      inspectorTab.destroy();
+      focusTab.destroy();
       unsubscribeCommit();
       unsubscribeStageResolution();
       if (win) {

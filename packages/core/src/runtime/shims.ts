@@ -430,6 +430,7 @@ function createChannelStoreShim(): RuntimeChannelStore {
 let shimsInstalled = false;
 let activeDeviceInfo: RuntimeDeviceInfo | null = null;
 let activeAppInfo: AppInfo | null = null;
+let activeRegistry: Registry | null = null;
 
 export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
   installRokuCompat();
@@ -467,6 +468,7 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
     ChannelStore: channelStore,
     ...options.singletons,
   };
+  activeRegistry = (singletons[RuntimeInterfaces.Registry] as Registry | undefined) ?? registry;
 
   const getRuntimeSingletonSync = (key: string): unknown => {
     if (key in singletons) {
@@ -529,6 +531,23 @@ export function getRuntimeDeviceInfo(): RuntimeDeviceInfo | null {
 
 export function getRuntimeAppInfo(): AppInfo | null {
   return activeAppInfo;
+}
+
+export function getRuntimeRegistry(): Registry | null {
+  if (activeRegistry) {
+    return activeRegistry;
+  }
+  const rokuGlobal = (
+    globalThis as unknown as {
+      roku?: { getRuntimeSingletonSync?: (key: string) => unknown };
+    }
+  ).roku;
+  try {
+    const resolved = rokuGlobal?.getRuntimeSingletonSync?.(RuntimeInterfaces.Registry);
+    return (resolved as Registry | undefined) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export function updateRuntimeDeviceInfo(overrides: Partial<DeviceInfo>): RuntimeDeviceInfo {
