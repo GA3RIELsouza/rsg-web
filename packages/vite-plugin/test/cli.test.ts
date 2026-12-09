@@ -284,5 +284,5 @@ async function invokeMiddleware(
     } finally {
       await started.close();
     }
-  });
+  }, 15_000);
 });

@@ -27,7 +27,8 @@
   ],
   "sideEffects": [
     "./dist/index.js",
-    "./dist/runtime/autoInstall.js"
+    "./dist/runtime/autoInstall.js",
+    "./dist/testing.js"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -39,6 +40,10 @@
     "./shims": {
       "types": "./dist/runtime/autoInstall.d.ts",
       "import": "./dist/runtime/autoInstall.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
     }
   },
   "files": [

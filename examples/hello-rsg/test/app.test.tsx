@@ -1,12 +1,14 @@
 import { RemoteKey, type RemoteKeyEvent } from "@roku-sdk/interfaces";
 import { createSignal } from "@roku-sdk/solid";
 import { createKeyboardFocusBridge, mountRsgApp } from "@rsg-web/core";
+import { cleanupRsg, pressRemoteKey, renderRsg } from "@rsg-web/core/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { App } from "../src/App";
 
 describe("examples/hello-rsg", () => {
   afterEach(() => {
+    cleanupRsg();
     document.body.innerHTML = "";
   });
 
@@ -108,5 +110,25 @@ describe("examples/hello-rsg", () => {
     expect(status.textContent).toBe("Last selected: Settings");
 
     mounted.dispose();
+  });
+
+  it("navigates RootFocusBoundary with zero boilerplate using @rsg-web/core/testing", async () => {
+    const view = await renderRsg((ctx) => (
+      <App
+        keyEvent={ctx.keyEvent()}
+        focusActive={ctx.focusActive()}
+        setHandledKeys={ctx.setHandledKeys}
+      />
+    ));
+
+    expect(view.findById("status").textContent).toBe("Last selected: None");
+    expect(view.findByText("[ Home ]").dataset.rsgNode).toBe("label");
+
+    await pressRemoteKey(view, RemoteKey.Right);
+    expect(view.findByText("[ Browse ]").dataset.rsgNode).toBe("label");
+    expect(view.findById("card-browse").textContent).toContain("[ Browse ]");
+
+    await view.pressKey(RemoteKey.Select);
+    expect(view.findByText("Last selected: Browse").dataset.rsgId).toBe("status");
   });
 });

@@ -94,14 +94,14 @@ Goal: Turn the collapsible Dev HUD into a full local TV debugger for diagnosing 
 - [x] Registry Inspector (`rsg-web:registry:*`): browse sections/keys, live-edit values, add/delete entries, and clear individual sections or the full registry directly from the HUD
 - [x] Node Inspector upgrades: display `HostNode.runtimeFields` (Poster `loadStatus` / bitmap dimensions, Video/Audio `state` / `position` / `duration`), live SceneGraph tree search/filter by tag/id/text, and quick actions (toggle `visible`, copy node path)
 
-## Phase 9 — Consumer Testing Utilities & Onboarding Docs (Next Priority)
+## Phase 9 — Consumer Testing Utilities & Onboarding Docs (Complete)
 
 Goal: Make automated unit/visual testing and team adoption in external RSG 2.0 repositories straightforward and well-documented before tagging `v0.1.0`.
 
-- [ ] Export `@rsg-web/core/testing` public subpath (`renderRsg`, `pressRemoteKey`, `findByRsgId`, `findByRsgText`, `waitForTransaction`) with full TypeScript types and Vitest (`happy-dom`) coverage
-- [ ] Dedicated onboarding & workflow documentation (`docs/existing-app.md`, `docs/testing.md`, `docs/ecp.md`): end-to-end guides covering `manifest`, `pkg:/` assets, custom fonts, CORS proxy for live APIs, ECP automation, and Vitest + Playwright visual regression setup
+- [x] Export `@rsg-web/core/testing` public subpath (`renderRsg`, `pressRemoteKey`, `findByRsgId`, `queryByRsgId`, `findByRsgText`, `queryByRsgText`, `findAllByRsgText`, `queryAllByRsgText`, `waitForTransaction`, `cleanupRsg`) with full TypeScript types and Vitest (`happy-dom`) coverage
+- [x] Dedicated onboarding & workflow documentation (`docs/existing-app.md`, `docs/testing.md`, `docs/ecp.md`): end-to-end guides covering `manifest`, `pkg:/` assets, custom fonts, CORS proxy for live APIs, ECP automation, and Vitest + Playwright visual regression setup
 
-## Release — `v0.1.0` Public Launch
+## Release — `v0.1.0` Public Launch (Next Priority)
 
 - [ ] Verify green GitHub Actions across Node 20/22 + Ubuntu Playwright visual regression
 - [ ] Final API, README, and `CHANGELOG.md` audit, then tag `v0.1.0` to publish `@rsg-web/core` and `@rsg-web/vite-plugin` to npm

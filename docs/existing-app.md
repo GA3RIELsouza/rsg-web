@@ -1,0 +1,306 @@
+# Onboarding an Existing RSG 2.0 Repository
+
+This guide walks through adding `rsg-web` as a local desktop browser preview harness to an existing RSG 2.0 SolidJS TypeScript repository (`@roku-sdk/*` `2.20.0`) without modifying your application components or device build pipeline.
+
+> **Scope:** `rsg-web` is a clean-room browser renderer and UI preview harness. It relies solely on the MIT-licensed `@roku-sdk/*` npm packages and your own project assets and fonts — it does not emulate firmware, BrightScript, Hermes bytecode, or DRM playback.
+
+---
+
+## 1. Install Dev Dependencies
+
+Install `@rsg-web/core` and `@rsg-web/vite-plugin` alongside Vite as dev dependencies in your RSG 2.0 repo:
+
+```bash
+pnpm add -D @rsg-web/core @rsg-web/vite-plugin vite
+```
+
+Ensure your repository uses `@roku-sdk/*` `2.20.0` and `solid-js` `^1.9.17` (peer dependencies of `@rsg-web/core`).
+
+---
+
+## 2. Option A — Zero-Config Preview CLI (`rsg-web preview`)
+
+If your app exports its root component as `default` or named `App` from `src/index.tsx`, `src/App.tsx`, or `src/main.tsx`, you can launch a preview immediately with no `vite.config.ts` or `index.html`:
+
+```bash
+pnpm exec rsg-web preview
+```
+
+Common CLI flags:
+
+```bash
+pnpm exec rsg-web preview [entry] \
+  --entry src/App.tsx \
+  --port 5173 \
+  --host localhost \
+  --pkg-root public \
+  --resolution 1080p \
+  --title "My RSG App" \
+  --cors-proxy \
+  --ecp \
+  --ecp-port 8060 \
+  --open
+```
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `-e, --entry <path>` | Auto-discovered (`src/index.tsx`, `src/App.tsx`, `src/main.tsx`, …) | Root component entry file |
+| `-p, --port <number>` | `5173` | Vite dev server port |
+| `--host [host]` | `localhost` (`0.0.0.0` when flag is passed bare) | Bind host for the dev server |
+| `--pkg-root <dir>` | `public/` (if present) or `cwd` | Base directory for `pkg:/` asset URIs |
+| `--resolution <720p\|1080p>` | Inferred from `manifest` `ui_resolutions`, else `1080p` | Initial TV stage resolution |
+| `--title <name>` | `manifest` `title` or filename | HTML `<title>` and `AppInfo.title` |
+| `--cors-proxy` | `false` | Enables `/__rsg_proxy` middleware and installs `installCorsProxyFetch()` |
+| `--ecp` | `false` | Enables localhost-only ECP HTTP control bridge + browser relay |
+| `--ecp-port <number>` | — | Exposes ECP on a dedicated `127.0.0.1`-only port (e.g. `8060`; implies `--ecp`) |
+| `--open` | `false` | Opens the preview in your default browser |
+
+The virtual preview bootstrap automatically passes these reactive props to your root component:
+
+- `keyEvent`: `RemoteKeyEvent | null`
+- `focusActive`: `boolean` (automatically paused while a native `StandardDialog` / `StandardKeyboardDialog` modal is open)
+- `setHandledKeys`: `(keys: Record<string, boolean>) => void`
+- `launchParams`: `Record<string, string>` (initialized from URL query parameters and updated by ECP `POST /launch/dev`)
+- `inputParams`: `Record<string, string> | null` (updated by ECP `POST /input`)
+
+---
+
+## 3. Option B — Custom `vite.config.ts` & Browser Entry
+
+For apps that need custom fonts, custom runtime singleton overrides, scene switching, or custom Vite aliases, create a dedicated Vite config and HTML/TSX preview entry.
+
+### `vite.config.ts`
+
+```ts
+import { rsgWebPlugin } from "@rsg-web/vite-plugin";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [
+    rsgWebPlugin({
+      // Base directory for static `pkg:/...` imports (defaults to Vite `publicDir` or `root`).
+      pkgRoot: "public",
+      // Auto-discovers `<root>/manifest` by default; pass a path or `false` to disable.
+      // manifestPath: "./manifest",
+      // Optional dev-server-only CORS proxy for live JSON/media APIs:
+      corsProxy: {
+        allowedHosts: ["api.example.com", "*.cdn.example.com"],
+      },
+      // Optional localhost-only ECP control bridge (see docs/ecp.md):
+      // ecp: { port: 8060 },
+    }),
+  ],
+  server: {
+    port: 5173,
+  },
+});
+```
+
+What `rsgWebPlugin()` configures automatically:
+
+- Compiles `.tsx`/`.jsx` with `babel-preset-solid` in universal mode (`{ generate: "universal", moduleName: "@roku-sdk/solid" }`).
+- Transforms raw `.tsx` inside `@roku-sdk/*` packages and excludes them from Vite `optimizeDeps`.
+- Deduplicates stateful singletons (`solid-js`, `@roku-sdk/solid`, `@roku-sdk/common`, `@roku-sdk/interfaces`).
+- Hoists `import "@rsg-web/core/shims"` ahead of Babel-injected `@roku-sdk/solid` imports.
+- Stubs `.xml` / `.brs` imports, resolves `pkg:/` paths, wraps bare `.png`/`.jpg`/`.webp` imports into `{ uri, dimensions }`, and defines `__DEV__`, `__SIGNAL__`, `__BASE_LOG_LEVEL__`, and `__CURRENT_LOG_LEVEL__`.
+
+If your repo has extra internal packages inside `node_modules` that also ship raw RSG Solid JSX, include them via `includePackages: [/node_modules[\\/]@my-org[\\/]/]`.
+
+### Browser Entry with Stateful HMR (`src/preview.tsx`)
+
+Always import `@rsg-web/core/shims` first so `globalThis.roku` is initialized before `@roku-sdk/common` evaluates:
+
+```tsx
+import "@rsg-web/core/shims";
+
+import type { RemoteKeyEvent } from "@roku-sdk/interfaces";
+import { createSignal } from "@roku-sdk/solid";
+import { createKeyboardFocusBridge, mountRsgAppWithHmr } from "@rsg-web/core";
+import { installCorsProxyFetch } from "@rsg-web/vite-plugin/client";
+import { appInfo, manifest } from "virtual:rsg-web/manifest";
+
+import { App } from "./App";
+
+const uninstallProxy = installCorsProxyFetch();
+
+const [keyEvent, setKeyEvent] = createSignal<RemoteKeyEvent | null>(null);
+const [focusActive, setFocusActive] = createSignal(true);
+let handledKeys: Record<string, boolean> | undefined;
+
+const bridge = createKeyboardFocusBridge({
+  onKeyEvent: setKeyEvent,
+  isFocusActive: () => focusActive(),
+  getHandledKeys: () => handledKeys,
+});
+bridge.attach(window);
+
+const container = document.getElementById("app")!;
+
+mountRsgAppWithHmr(
+  () => (
+    <App
+      keyEvent={keyEvent()}
+      focusActive={focusActive()}
+      setHandledKeys={(keys) => {
+        handledKeys = keys;
+      }}
+    />
+  ),
+  {
+    container,
+    hot: import.meta.hot,
+    stage: {
+      width: 1920,
+      height: 1080,
+      backgroundColor: "#0f1117",
+      fontFamily: "'Inter', sans-serif",
+    },
+    runtime: {
+      manifest,
+      appInfo,
+    },
+    onModalOpenChange: (isOpen) => setFocusActive(!isOpen),
+    hud: { focusBridge: bridge },
+    onBeforeDispose: () => {
+      bridge.detach();
+      uninstallProxy();
+    },
+  }
+);
+```
+
+`mountRsgAppWithHmr` snapshots and restores Dev HUD state (open drawer, active tab, stage resolution, device profile, and focus-bounds overlay) across `.tsx` HMR edits without a full browser reload.
+
+---
+
+## 4. Manifest Parsing, `pkg:/` Assets, `tsconfig` Aliases & Fonts
+
+### Automatic `manifest` Parsing
+
+Both `rsgWebPlugin()` and `rsg-web preview` auto-discover `<root>/manifest` (override with `manifestPath: "./path/to/manifest"` or disable with `manifestPath: false`). Parsed fields include:
+
+- `title`, `subtitle`
+- `major_version`, `minor_version`, `build_version` (formatted as `major.minor.build` for `AppInfo.version`)
+- `ui_resolutions` (`fhd` → `1080p`, `hd` → `720p`)
+- `mm_icon_focus_fhd` / `mm_icon_focus_hd` (automatically served for ECP `GET /query/icon/dev`)
+- All raw key-value pairs exposed to `AppInfo.getManifestValue(key)` (returning `string | null`)
+
+In a custom Vite entry, import `virtual:rsg-web/manifest` to access `{ manifest, parsed, appInfo }` and pass them into `mountRsgApp(..., { runtime: { manifest, appInfo } })`.
+
+### `pkg:/` Asset Resolution
+
+- Static imports such as `import logo from "pkg:/images/logo.png"` are resolved relative to `pkgRoot` (defaulting to Vite's `publicDir` or project root) and wrapped into RSG's `{ uri, dimensions }` shape.
+- Runtime URIs on `<Poster uri="pkg:/images/card.png" />`, `<Font uri="pkg:/fonts/Sans.ttf" />`, `<Audio>`, and `<Video>` are mapped against `pkgBaseUrl` (default `""`, serving files placed in `public/` directly from `/images/...`). Set `pkgBaseUrl` in `mountRsgApp` if your static files live under a sub-path.
+
+### `tsconfig.json` Path Aliases
+
+`rsg-web preview` automatically parses `tsconfig.json` (JSONC with comments, trailing commas, `extends`, `baseUrl`, and `paths`) into Vite `resolve.alias` entries. When using a custom `vite.config.ts`, you can reuse the same loader directly:
+
+```ts
+import { loadTsconfigAliases, rsgWebPlugin } from "@rsg-web/vite-plugin";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [rsgWebPlugin()],
+  resolve: {
+    alias: loadTsconfigAliases(process.cwd()),
+  },
+});
+```
+
+### Custom Fonts
+
+`rsg-web` intentionally ships zero proprietary system font outlines. You can supply fonts in two ways:
+
+1. **Via RSG `<Font uri="pkg:/fonts/MyFont-Regular.ttf" size={32} />`:** `rsg-web` registers a dynamic `@font-face` / `FontFace` automatically and triggers a layout resync (`host.resyncAll()`) when `document.fonts` finishes loading.
+2. **Via CSS `@font-face` / `@fontsource/*` + `StageOptions.fontFamily`:** Load your webfont CSS in your preview entry and set `stage: { fontFamily: "'Inter', sans-serif" }` so every default/system `<Label>` renders with deterministic font metrics.
+
+---
+
+## 5. Previewing Live APIs with `corsProxy`
+
+Device apps call remote JSON and media endpoints without browser CORS restrictions. Enable `corsProxy` in dev mode to route cross-origin `fetch()` calls through Vite's local dev middleware (`/__rsg_proxy?url=...`):
+
+```ts
+// vite.config.ts
+rsgWebPlugin({
+  corsProxy: {
+    path: "/__rsg_proxy", // default
+    allowedHosts: ["api.example.com", "*.cdn.example.com"],
+    timeoutMs: 30_000,
+  },
+});
+```
+
+In your browser entry (or automatically via `rsg-web preview --cors-proxy`):
+
+```ts
+import { installCorsProxyFetch } from "@rsg-web/vite-plugin/client";
+
+const restoreFetch = installCorsProxyFetch({
+  // Optional predicate to limit which URLs are proxied:
+  shouldProxy: (url) => url.hostname.endsWith("example.com"),
+});
+```
+
+For scoped usage without patching `globalThis.fetch`, use `createCorsProxyFetch()` or `buildCorsProxyUrl(targetUrl)`.
+
+---
+
+## 6. Runtime Singleton Overrides & Error Overlay
+
+### Built-In & Custom Runtime Singletons
+
+`@rsg-web/core` ships clean-room browser shims for `Registry` (`localStorage`-backed under `rsg-web:registry:`), `DeviceInfo`, `AppInfo`, `Input`, `LaunchConfig`, `SignalBeacon`, `AppManager`, read-only `ChannelStore`, `LoggerAPI`, and `Perfetto`.
+
+Override device properties, feature flags, or supply custom/proprietary runtime singletons via `runtime`:
+
+```ts
+mountRsgApp(() => <App />, {
+  container,
+  runtime: {
+    deviceInfo: {
+      videoMode: "1080p",
+      countryCode: "US",
+    },
+    features: {
+      some_optional_feature: true,
+    },
+    singletons: {
+      CustomAnalytics: {
+        track: (name: string, payload?: unknown) => console.log("[analytics]", name, payload),
+      },
+    },
+  },
+});
+```
+
+If an app requests an unsupported singleton via `getRuntimeSingletonSync(name)`, `rsg-web` throws a diagnostic error pointing to `runtime.singletons`.
+
+### In-Stage Error Overlay
+
+By default, `mountRsgApp` wraps your component tree in a SolidJS `ErrorBoundary` and captures unhandled window errors and promise rejections, displaying a readable stack trace with **Retry** and **Reload** controls over the TV stage instead of a blank black screen.
+
+Customize or disable it via `errorOverlay`:
+
+```ts
+mountRsgApp(() => <App />, {
+  container,
+  errorOverlay: {
+    captureGlobalErrors: true,
+    onError: (err) => console.error("[preview]", err),
+  },
+});
+```
+
+---
+
+## 7. Debugging Tips with the Dev HUD (`F12`)
+
+Pass `hud: { focusBridge: bridge }` (enabled by default in `rsg-web preview`) and press **`F12`** or click the floating **RSG HUD** pill in the bottom-right corner:
+
+- **Desktop-to-Remote Keyboard Shortcuts:** `Arrow` keys → D-pad, `Enter` → `OK` (`Select`), `Escape`/`Backspace` → `Back`, `*` or `o` → `Options` (`Info`), `r` → `InstantReplay`, `Space` → `Play`. Shortcuts are automatically ignored whenever focus is inside `<input>`, `<textarea>`, `<select>`, or `[contenteditable]` elements. Expand **Keyboard Shortcuts** inside the HUD for the live map.
+- **Inspector Tab:** Live case-insensitive tree search by tag, `id`, or `text`; click-to-inspect **Pick Node** cursor on the stage (`Escape` cancels); live `HostNode.runtimeFields` readout (Poster `loadStatus`/bitmap dimensions, Video/Audio `state`/`position`/`duration`); quick actions to **Toggle `visible`** and **Copy Path**.
+- **Focus Tab:** Live `focusActive` indicator (Active vs Paused by modal), current `handledKeys` allow-list badges, clickable **Focused Ancestor Chain** breadcrumbs, and a 50-entry timestamped key-event stream showing `handled`, `blocked_focus_inactive`, and `unhandled_key` outcomes.
+- **Registry Tab:** Inspect, live-edit, add, delete, and clear `rsg-web:registry:*` sections/keys without typing keystrokes into your app.
+- **Stage Controls:** Switch between `1080p` FHD (`1920×1080`) and `720p` HD (`1280×720`) live (notifying `DeviceInfo` listeners), swap Device Profile presets (OS 16 OpenGL, OS 15 OpenGL, Pre-16 Non-OpenGL DirectFB), toggle the focus-bounds overlay, and monitor the live transaction commit counter.

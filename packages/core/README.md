@@ -9,6 +9,7 @@ Clean-room browser DOM renderer and local UI preview harness for **RSG 2.0 Solid
 - **High-Fidelity Text Layout**: Aligned with `@roku-sdk/text-layout` for `<Label>` (`wrap`, `numLines`, `maxLines`, `lineSpacing`, `ellipsizeOnBoundary`, `wordBreakChars`, `leadingEllipsis`, `ellipsisText`, `truncateOnDelimiter`, `monospacedDigits`, `onIsTextEllipsized`, `onWrappedLines`), `<MultiStyleLabel>` (safe `drawingStyles` markup parsing, per-span typography & wrapping), `<SimpleLabel>` origin positioning, and clean-room Unicode fallbacks for `@roku-sdk/components/glyphs`.
 - **Layout & Motion**: `LayoutGroup`, `MaskGroup`, `BoundingTracker`, SceneGraph `Animation` / `SequentialAnimation` / `ParallelAnimation` + Float/Vector2D/Color (HSV) interpolators, plus custom tween controllers (`gridTween`, `floatTween`, `tweenFloat`, `gridEngineScaleTween`, `slideshowTween`) for `@roku-sdk/flex-grid` and `@roku-sdk/slideshow`.
 - **Keyboard Focus Bridge, Dev HUD Debugging Suite & Runtime Shims**: `createKeyboardFocusBridge` (`handledKeys`, `focusActive`, modal pause, `ignoreEditableTargets` input safety, `onKeyAttempt` stream), `Registry` (`localStorage` + `getRuntimeRegistry()`), `DeviceInfo` (with live resolution change notifications), `AppInfo` (with `manifest` parsing), `Input`, `LaunchConfig`, `SignalBeacon`, `AppManager`, `ChannelStore`, `LoggerAPI`, `Perfetto`, in-stage `ErrorBoundary` Error Overlay, and tabbed collapsible `F12` Dev HUD (`attachDevHud`) featuring a virtual remote, collapsible keyboard shortcut cheat sheet, **Inspector** (live tree search/filter, `runtimeFields` readout, toggle `visible`, copy node path, click-to-inspect node picker), **Focus** (live `focusActive`, `handledKeys`, clickable ancestor chain, timestamped key-event stream), **Registry** (browse, live-edit, add/delete/clear entries), `1080p` ↔ `720p` resolution switcher, focus-bounds overlay, device profile presets, HMR state persistence, and live transaction commit counter.
+- **Consumer Testing Utilities (`@rsg-web/core/testing`)**: Zero-boilerplate Vitest (`happy-dom`) helpers (`renderRsg`, `pressRemoteKey`, `findByRsgId`, `queryByRsgId`, `findByRsgText`, `queryByRsgText`, `findAllByRsgText`, `queryAllByRsgText`, `waitForTransaction`, `cleanupRsg`) with automatic focus/modal wiring, `errorOverlay: false` default, and deterministic SceneGraph transaction settling.
 
 ## Usage
 
@@ -49,6 +50,31 @@ mountRsgApp(
     hud: { focusBridge: bridge },
   }
 );
+```
+
+### Testing Utilities (`@rsg-web/core/testing`)
+
+```tsx
+import { RemoteKey } from "@roku-sdk/interfaces";
+import { cleanupRsg, pressRemoteKey, renderRsg } from "@rsg-web/core/testing";
+import { afterEach, expect, it } from "vitest";
+import { App } from "./App";
+
+afterEach(cleanupRsg);
+
+it("navigates and selects an item", async () => {
+  const view = await renderRsg((ctx) => (
+    <App
+      keyEvent={ctx.keyEvent()}
+      focusActive={ctx.focusActive()}
+      setHandledKeys={ctx.setHandledKeys}
+    />
+  ));
+
+  await pressRemoteKey(view, RemoteKey.Right);
+  await view.pressKey(RemoteKey.Select);
+  expect(view.findByText("Last selected: Browse").dataset.rsgId).toBe("status");
+});
 ```
 
 ## License

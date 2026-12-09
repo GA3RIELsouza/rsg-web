@@ -25,7 +25,7 @@ flowchart LR
 
 | Package | Purpose |
 | --- | --- |
-| [`packages/core`](./packages/core) (`@rsg-web/core`) | Browser DOM renderer implementing `TreeManipulationApi`, transaction/interner/StructuredData plumbing, scaled 1920×1080 / 1280×720 TV stage, `@roku-sdk/text-layout`-aligned text wrapping/ellipsization, `LayoutGroup` / `MaskGroup` / `BoundingTracker` / animation & tween runtimes, input-safe keyboard focus bridge (`ignoreEditableTargets`, `onKeyAttempt`), in-stage Error Overlay (`ErrorBoundary` + Retry/Reload), tabbed collapsible Dev HUD / Debugging Suite (`attachDevHud` with Inspector tree search/`runtimeFields`/quick actions, Focus & Input Debugger, Registry Inspector, shortcut cheat sheet, click-to-inspect node picker, `720p`/`1080p` resolution switcher, commit counter, and HMR state preservation), and runtime singleton shims (`Registry`, `DeviceInfo`, `AppInfo`, `Input`, `LaunchConfig`, `SignalBeacon`, `AppManager`, `ChannelStore`). |
+| [`packages/core`](./packages/core) (`@rsg-web/core`) | Browser DOM renderer implementing `TreeManipulationApi`, transaction/interner/StructuredData plumbing, scaled 1920×1080 / 1280×720 TV stage, `@roku-sdk/text-layout`-aligned text wrapping/ellipsization, `LayoutGroup` / `MaskGroup` / `BoundingTracker` / animation & tween runtimes, input-safe keyboard focus bridge (`ignoreEditableTargets`, `onKeyAttempt`), in-stage Error Overlay (`ErrorBoundary` + Retry/Reload), tabbed collapsible Dev HUD / Debugging Suite (`attachDevHud` with Inspector tree search/`runtimeFields`/quick actions, Focus & Input Debugger, Registry Inspector, shortcut cheat sheet, click-to-inspect node picker, `720p`/`1080p` resolution switcher, commit counter, and HMR state preservation), runtime singleton shims (`Registry`, `DeviceInfo`, `AppInfo`, `Input`, `LaunchConfig`, `SignalBeacon`, `AppManager`, `ChannelStore`), and Vitest consumer testing utilities (`@rsg-web/core/testing`). |
 | [`packages/vite-plugin`](./packages/vite-plugin) (`@rsg-web/vite-plugin`) | Vite plugin compiling universal SolidJS JSX (`moduleName: "@roku-sdk/solid"`), transforming raw TSX in `@roku-sdk/*`, hoisting `@rsg-web/core/shims`, auto-parsing RSG `manifest` (`virtual:rsg-web/manifest` + icon serving), stubbing `.xml`/`.brs` imports, mapping `pkg:/` assets, defining `__DEV__` / `__SIGNAL__`, providing an opt-in dev-server CORS proxy (`corsProxy`), an opt-in localhost-only ECP-compatible HTTP control bridge (`ecp` with optional dedicated `127.0.0.1` port + `attachEcpBridge`), and the zero-config `rsg-web preview` CLI (with `tsconfig.json` path aliases, deep-link/input plumbing, and stateful HMR). |
 | [`examples/hello-rsg`](./examples/hello-rsg) | Minimal runnable RSG 2.0 SolidJS app using real `@roku-sdk/solid`, `@roku-sdk/components`, and `@roku-sdk/navigation`, plus `?scene=showcase`, `?scene=dialog`, `?scene=grid`, and `?scene=slideshow` visual verification routes with bundled SIL OFL Inter font metrics. |
 
@@ -70,6 +70,12 @@ curl http://127.0.0.1:5173/pkgs/dev.jpg -o stage.jpg
 
 To update Playwright golden 1920×1080 snapshots after intentional visual changes, run `pnpm test:visual:update`.
 
+## Documentation
+
+- [**Onboarding an Existing RSG 2.0 Repository**](./docs/existing-app.md) — zero-config `rsg-web preview`, custom `vite.config.ts`, `manifest` parsing, `pkg:/` assets, `tsconfig` path aliases, custom fonts, CORS proxy for live APIs, runtime singleton overrides, stateful HMR, and Dev HUD tips.
+- [**Automated Unit & Visual Regression Testing**](./docs/testing.md) — Vitest + `happy-dom` setup, `@rsg-web/core/testing` (`renderRsg`, `pressRemoteKey`, `findByRsgId`, `findByRsgText`, `waitForTransaction`, `cleanupRsg`), and Playwright 1920×1080 golden snapshots.
+- [**Localhost ECP Control Bridge & Automation**](./docs/ecp.md) — opt-in `127.0.0.1`-only ECP HTTP bridge, endpoint & XML schema reference, deep-linking / `Input` plumbing, and screenshot capture workflows.
+
 ## Scope & Non-Goals
 
 `rsg-web` is a **local web renderer and UI preview harness** for RSG 2.0 SolidJS TypeScript applications. It is **not** a hardware or OS emulator.
@@ -80,7 +86,7 @@ To update Playwright golden 1920×1080 snapshots after intentional visual change
 
 ## Roadmap
 
-See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–8 complete; Phase 9 covering consumer testing utilities and onboarding docs next before `v0.1.0`).
+See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–9 complete; `v0.1.0` public launch verification next).
 
 ## License
 
