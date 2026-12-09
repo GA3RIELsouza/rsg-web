@@ -127,15 +127,24 @@ Goal: Deliver day-to-day TV UI development controls directly inside the Dev HUD 
 - [x] Add a one-click **Save PNG Screenshot** action inside the Dev HUD (backed by Canvas rasterization with clean-room SVG fallback)
 - [x] Support realistic remote key-repeat / hold behavior in `createKeyboardFocusBridge` (`KeyboardEvent.repeat` handling) and press-and-hold repeat on HUD virtual remote D-pad buttons
 
-## Phase 13 — Consumer Scaffolding (`rsg-web init`) & Custom Preview CSS (Complete)
+## Phase 13 — Consumer Scaffolding (`rsg-web init`), Custom Preview CSS & Pre-Release DX Polish (Complete)
 
-Goal: Remove the manual setup cliff between zero-config `rsg-web preview` and a full custom Vite + Vitest + Playwright workflow.
+Goal: Remove the manual setup cliff between zero-config `rsg-web preview` and a full custom Vite + Vitest + Playwright workflow, and eliminate first-run consumer paper cuts before `v0.1.0`.
 
 - [x] Add `--css <path>` flag to `rsg-web preview` to inject custom `@font-face` / global stylesheets into the virtual preview HTML without requiring a full custom `vite.config.ts`
 - [x] Add `rsg-web init` CLI subcommand to scaffold a clean custom setup (`vite.config.ts`, `vitest.config.ts`, `preview.html`, `src/preview.tsx`, `src/rsg-web-env.d.ts`, optional Playwright visual spec template) with safe non-destructive conflict checks (`--dry-run`, `--force`)
-- [x] Update `docs/existing-app.md`, `docs/testing.md`, and package READMEs to cover `virtual:rsg-web/manifest` types, Diagnostics, Safe-Area Guides, In-HUD Deep-Link/Input testing, `--css`, and `rsg-web init`
+- [x] Wire `loadTsconfigAliases(process.cwd())` into scaffolded `vitest.config.ts` so `tsconfig.json` path aliases work out of the box in Vitest as well as Vite
+- [x] Add `previewHtml` option to `rsgWebPlugin` (enabled as `"preview.html"` in scaffolded `vite.config.ts`) so `GET /` serves `preview.html` (preserving query strings) whenever `<root>/index.html` does not exist
+- [x] Add upfront `@rsg-web/core` resolvability preflight check (`assertCorePackageInstalled`) in `startPreviewServer`, optional `@rsg-web/core` peer metadata in `@rsg-web/vite-plugin`, and `^2.20.0` peer ranges for `@roku-sdk/*` in `@rsg-web/core`
+- [x] Update `docs/existing-app.md`, `docs/testing.md`, and package READMEs to cover `virtual:rsg-web/manifest` types, Diagnostics, Safe-Area Guides, In-HUD Deep-Link/Input testing, `--css`, `previewHtml`, and `rsg-web init`
 
 ## Release — `v0.1.0` Public Launch (Next Priority)
 
-- [ ] Verify green GitHub Actions across Node 20/22 + Ubuntu Playwright visual regression
-- [ ] Consolidate `[Unreleased]` notes into `## [0.1.0]` in `CHANGELOG.md`, run final `pnpm pack --dry-run` + `Release` workflow dry-run audit, then tag `v0.1.0` to publish `@rsg-web/core` and `@rsg-web/vite-plugin` to npm
+- [x] Consolidate Phases 0–13 release notes into `## [0.1.0]` in `CHANGELOG.md`
+- [x] Run outside-monorepo tarball install smoke test (`pnpm pack` → clean temp consumer install → `rsg-web init`, `rsg-web preview`, `vitest run`)
+- [ ] Verify green GitHub Actions across Node 20/22 + Ubuntu Playwright visual regression on `main`
+- [ ] Run `Release` workflow dispatch with `dry_run: true`, then tag `v0.1.0` to publish `@rsg-web/core` and `@rsg-web/vite-plugin` to npm
+
+## Post-`v0.1.0` — Ecosystem Ideas (Exploratory)
+
+- [ ] Optional Storybook Vite preset (`@storybook/html-vite` built on top of `@rsg-web/vite-plugin`) for component-catalog workflows (keeping Vite as the single maintained bundler/dev-server foundation)

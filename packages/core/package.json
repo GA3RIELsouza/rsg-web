@@ -64,9 +64,9 @@
     "@roku-sdk/ts-core": "2.20.0"
   },
   "peerDependencies": {
-    "@roku-sdk/common": "2.20.0",
-    "@roku-sdk/interfaces": "2.20.0",
-    "@roku-sdk/solid": "2.20.0",
+    "@roku-sdk/common": "^2.20.0",
+    "@roku-sdk/interfaces": "^2.20.0",
+    "@roku-sdk/solid": "^2.20.0",
     "solid-js": "^1.9.17"
   },
   "devDependencies": {

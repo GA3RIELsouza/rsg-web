@@ -20,12 +20,13 @@ pnpm add -D vitest happy-dom @rsg-web/core @rsg-web/vite-plugin
 Create `vitest.config.ts`:
 
 ```ts
-import { rsgWebPlugin } from "@rsg-web/vite-plugin";
+import { loadTsconfigAliases, rsgWebPlugin } from "@rsg-web/vite-plugin";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [rsgWebPlugin()],
   resolve: {
+    alias: loadTsconfigAliases(process.cwd()),
     conditions: ["development", "browser"],
   },
   test: {
@@ -33,7 +34,7 @@ export default defineConfig({
     setupFiles: ["@rsg-web/core/shims"],
     server: {
       deps: {
-        inline: [/solid-js/, /@roku-sdk/],
+        inline: [/solid-js/, /@roku-sdk/, /@rsg-web\/core/],
       },
     },
     include: ["src/**/*.test.{ts,tsx}", "test/**/*.test.{ts,tsx}"],
@@ -44,9 +45,10 @@ export default defineConfig({
 Why each setting matters:
 
 - `plugins: [rsgWebPlugin()]` compiles `.tsx` using universal Solid JSX (`moduleName: "@roku-sdk/solid"`) and transforms raw `.tsx` inside `@roku-sdk/*`.
+- `resolve.alias: loadTsconfigAliases(process.cwd())` mirrors your `tsconfig.json` `paths` / `baseUrl` aliases inside Vitest just like `vite.config.ts` and `rsg-web preview`.
 - `resolve.conditions: ["development", "browser"]` ensures SolidJS resolves browser/dev reactivity exports rather than SSR stubs.
 - `setupFiles: ["@rsg-web/core/shims"]` populates `globalThis.roku` before any `@roku-sdk/*` test import evaluates.
-- `server.deps.inline: [/solid-js/, /@roku-sdk/]` ensures Vite's plugin transforms raw TypeScript/TSX inside `@roku-sdk/*` and deduplicates SolidJS runtime state.
+- `server.deps.inline: [/solid-js/, /@roku-sdk/, /@rsg-web\/core/]` ensures Vitest routes `@rsg-web/core` and raw `.ts`/`.tsx` files inside `@roku-sdk/*` through Vite's transform pipeline (avoiding Node's raw-TS `node_modules` rejection) and deduplicates SolidJS runtime state.
 
 ---
 

@@ -413,6 +413,7 @@ describe("Phase 7 — Manifest Parsing, tsconfig Aliases & Dedicated Localhost E
       host: "127.0.0.1",
       port: 0,
       ecpPort: 0,
+      checkCorePackage: false,
       logLevel: "silent",
     });
 

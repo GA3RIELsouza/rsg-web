@@ -102,7 +102,7 @@ pnpm exec rsg-web init --playwright
 | `--dry-run` | Prints planned `create` / `skip` / `overwrite` actions without modifying any files |
 | `--force` | Overwrites existing files instead of skipping them |
 
-`rsg-web init` is non-destructive by default (skipping any files that already exist) and automatically wires `@rsg-web/core/shims` first, `mountRsgAppWithHmr`, `virtual:rsg-web/manifest` (with strict TypeScript types via `src/rsg-web-env.d.ts`), keyboard focus bridging, and HUD deep-link/input hooks.
+`rsg-web init` is non-destructive by default (skipping any files that already exist) and automatically wires `@rsg-web/core/shims` first, `mountRsgAppWithHmr`, `virtual:rsg-web/manifest` (with strict TypeScript types via `src/rsg-web-env.d.ts`), `loadTsconfigAliases` in both `vite.config.ts` and `vitest.config.ts`, `previewHtml: "preview.html"` (so `http://localhost:5173/` opens `preview.html` automatically when no `index.html` exists while leaving any existing `index.html` untouched), keyboard focus bridging, and HUD deep-link/input hooks.
 
 You can also customize or author these files manually as shown below.
 

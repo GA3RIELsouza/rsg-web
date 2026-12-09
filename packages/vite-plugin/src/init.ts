@@ -165,6 +165,7 @@ function renderViteConfigTemplate(pkgRootOption: string): string {
     "  plugins: [",
     "    rsgWebPlugin({",
     `      pkgRoot: ${JSON.stringify(pkgRootOption)},`,
+    '      previewHtml: "preview.html",',
     "    }),",
     "  ],",
     "  resolve: {",
@@ -180,12 +181,13 @@ function renderViteConfigTemplate(pkgRootOption: string): string {
 
 function renderVitestConfigTemplate(): string {
   return [
-    'import { rsgWebPlugin } from "@rsg-web/vite-plugin";',
+    'import { loadTsconfigAliases, rsgWebPlugin } from "@rsg-web/vite-plugin";',
     'import { defineConfig } from "vitest/config";',
     "",
     "export default defineConfig({",
     "  plugins: [rsgWebPlugin()],",
     "  resolve: {",
+    "    alias: loadTsconfigAliases(process.cwd()),",
     '    conditions: ["development", "browser"],',
     "  },",
     "  test: {",
@@ -193,7 +195,7 @@ function renderVitestConfigTemplate(): string {
     '    setupFiles: ["@rsg-web/core/shims"],',
     "    server: {",
     "      deps: {",
-    "        inline: [/solid-js/, /@roku-sdk/],",
+    "        inline: [/solid-js/, /@roku-sdk/, /@rsg-web\\/core/],",
     "      },",
     "    },",
     '    include: ["src/**/*.test.{ts,tsx}", "test/**/*.test.{ts,tsx}"],',

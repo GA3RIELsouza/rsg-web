@@ -68,7 +68,13 @@
     "babel-preset-solid": "^1.9.19"
   },
   "peerDependencies": {
+    "@rsg-web/core": "workspace:^",
     "vite": "^6.0.0 || ^7.0.0 || ^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@rsg-web/core": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/babel__core": "^7.20.5",

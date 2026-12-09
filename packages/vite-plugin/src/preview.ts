@@ -56,6 +56,8 @@ export interface RsgPreviewServerOptions {
   ecpPort?: number;
   corsProxy?: boolean;
   open?: boolean;
+  /** Verify `@rsg-web/core/shims` is resolvable from `cwd` before booting Vite (default: true). */
+  checkCorePackage?: boolean;
   logLevel?: "info" | "warn" | "error" | "silent";
 }
 
@@ -331,6 +333,25 @@ export function discoverPkgRoot(cwd: string, explicitPkgRoot?: string): string {
     return publicDir;
   }
   return baseDir;
+}
+
+export function assertCorePackageInstalled(cwd: string): string {
+  const baseDir = path.resolve(cwd);
+  let current = baseDir;
+  while (true) {
+    const candidate = path.join(current, "node_modules", "@rsg-web", "core", "package.json");
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      return candidate;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      break;
+    }
+    current = parent;
+  }
+  throw new Error(
+    `Cannot resolve "@rsg-web/core" from ${baseDir}. Install it alongside @rsg-web/vite-plugin (e.g. "pnpm add -D @rsg-web/core").`
+  );
 }
 
 export function resolvePreviewCssPaths(cwd: string, css?: string | string[]): string[] {
@@ -754,6 +775,9 @@ export async function startPreviewServer(
   options: RsgPreviewServerOptions = {}
 ): Promise<StartedPreviewServer> {
   const cwd = path.resolve(options.cwd ?? process.cwd());
+  if (options.checkCorePackage !== false) {
+    assertCorePackageInstalled(cwd);
+  }
   const entryPath = discoverPreviewEntry(cwd, options.entry);
   const cssPaths = resolvePreviewCssPaths(cwd, options.css);
   const pkgRoot = discoverPkgRoot(cwd, options.pkgRoot);

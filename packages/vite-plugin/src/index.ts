@@ -99,6 +99,7 @@ export {
   type ParsedRsgManifest,
 } from "./manifest.js";
 export {
+  assertCorePackageInstalled,
   createVirtualBootstrapCode,
   createVirtualPreviewHtml,
   DEFAULT_ENTRY_CANDIDATES,
@@ -140,6 +141,11 @@ export interface RsgWebPluginOptions {
   corsProxy?: boolean | RsgCorsProxyOptions;
   /** Opt-in, localhost-only dev-server ECP-compatible HTTP control bridge (default: false). */
   ecp?: boolean | RsgEcpOptions;
+  /**
+   * Optional HTML file relative to Vite `root` (e.g. `"preview.html"`) served for `GET /`
+   * when `<root>/index.html` does not exist, preserving query strings.
+   */
+  previewHtml?: string;
 }
 
 export const VIRTUAL_MANIFEST_ID = "virtual:rsg-web/manifest";
@@ -165,6 +171,7 @@ function hoistShimsImport(code: string): string {
 }
 
 const DEFAULT_OPTIMIZE_EXCLUDE = [
+  "@rsg-web/core",
   "@roku-sdk/solid",
   "@roku-sdk/components",
   "@roku-sdk/navigation",
@@ -180,6 +187,7 @@ const DEFAULT_OPTIMIZE_EXCLUDE = [
 
 const DEFAULT_DEDUPE = [
   "solid-js",
+  "@rsg-web/core",
   "@roku-sdk/solid",
   "@roku-sdk/common",
   "@roku-sdk/interfaces",
@@ -353,6 +361,39 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
     },
 
     configureServer(server) {
+      if (options.previewHtml) {
+        const relativePreviewHtml = options.previewHtml
+          .replace(/\\/g, "/")
+          .replace(/^\.\/+/, "")
+          .replace(/^\/+/, "");
+        if (relativePreviewHtml.length > 0 && !relativePreviewHtml.includes("..")) {
+          const targetPathname = `/${relativePreviewHtml}`;
+          const rootDir = resolvedConfig?.root ?? server.config?.root ?? process.cwd();
+          server.middlewares.use((req, _res, next) => {
+            const method = (req.method ?? "GET").toUpperCase();
+            if (method !== "GET" && method !== "HEAD") {
+              next();
+              return;
+            }
+            const rawUrl = req.url ?? "/";
+            let parsedUrl: URL;
+            try {
+              parsedUrl = new URL(rawUrl, "http://localhost");
+            } catch {
+              next();
+              return;
+            }
+            if (parsedUrl.pathname === "/") {
+              const hasIndexHtml = fs.existsSync(path.join(rootDir, "index.html"));
+              const hasPreviewHtml = fs.existsSync(path.join(rootDir, relativePreviewHtml));
+              if (!hasIndexHtml && hasPreviewHtml) {
+                req.url = `${targetPathname}${parsedUrl.search}`;
+              }
+            }
+            next();
+          });
+        }
+      }
       if (options.corsProxy) {
         const proxyOptions = typeof options.corsProxy === "object" ? options.corsProxy : {};
         server.middlewares.use(createCorsProxyMiddleware(proxyOptions));

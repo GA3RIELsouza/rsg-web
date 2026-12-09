@@ -14,6 +14,7 @@ import {
   scaffoldRsgProject,
 } from "../src/init";
 import {
+  assertCorePackageInstalled,
   createVirtualBootstrapCode,
   createVirtualPreviewHtml,
   formatCliHelp,
@@ -306,14 +307,16 @@ describe("Phase 13 — Custom Preview CSS (--css) & Consumer Scaffolding (rsg-we
 
       const viteConfig = fs.readFileSync(path.join(dir, "vite.config.ts"), "utf8");
       expect(viteConfig).toContain('pkgRoot: "public"');
+      expect(viteConfig).toContain('previewHtml: "preview.html"');
       expect(viteConfig).toContain("loadTsconfigAliases(process.cwd())");
       expect(viteConfig).toContain("port: 5173");
 
       const vitestConfig = fs.readFileSync(path.join(dir, "vitest.config.ts"), "utf8");
+      expect(vitestConfig).toContain("loadTsconfigAliases(process.cwd())");
       expect(vitestConfig).toContain('conditions: ["development", "browser"]');
       expect(vitestConfig).toContain('environment: "happy-dom"');
       expect(vitestConfig).toContain('setupFiles: ["@rsg-web/core/shims"]');
-      expect(vitestConfig).toContain("inline: [/solid-js/, /@roku-sdk/]");
+      expect(vitestConfig).toContain("inline: [/solid-js/, /@roku-sdk/, /@rsg-web\\/core/]");
 
       const previewHtml = fs.readFileSync(path.join(dir, "preview.html"), "utf8");
       expect(previewHtml).toContain('<div id="app"></div>');
@@ -506,5 +509,77 @@ describe("Phase 13 — Custom Preview CSS (--css) & Consumer Scaffolding (rsg-we
         diagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n"))
       ).toEqual([]);
     }, 20_000);
+
+    it("fails fast with an actionable install message when @rsg-web/core is missing", async () => {
+      expect(assertCorePackageInstalled(EXAMPLE_DIR)).toContain("package.json");
+
+      const missingCoreDir = createTempDir("rsg-web-no-core-");
+      fs.mkdirSync(path.join(missingCoreDir, "src"), { recursive: true });
+      fs.writeFileSync(
+        path.join(missingCoreDir, "src", "App.tsx"),
+        "export default function App() { return null; }\n"
+      );
+
+      expect(() => assertCorePackageInstalled(missingCoreDir)).toThrow(
+        /Cannot resolve "@rsg-web\/core".*pnpm add -D @rsg-web\/core/
+      );
+      await expect(
+        startPreviewServer({ cwd: missingCoreDir, port: 0, logLevel: "silent" })
+      ).rejects.toThrow(/Cannot resolve "@rsg-web\/core"/);
+    });
+
+    it("rewrites GET / to previewHtml only when index.html is absent while preserving query strings", () => {
+      const dir = createTempDir("rsg-web-preview-html-");
+      fs.writeFileSync(path.join(dir, "preview.html"), "<!doctype html><div id='app'></div>\n");
+
+      const plugin = rsgWebPlugin({ previewHtml: "preview.html" });
+      const configResolved = plugin.configResolved as (config: unknown) => void;
+      configResolved({ root: dir, publicDir: path.join(dir, "public") });
+
+      const middlewares: Array<
+        (req: { url?: string; method?: string }, res: unknown, next: () => void) => void
+      > = [];
+      const configureServer = plugin.configureServer as (server: unknown) => void;
+      configureServer({
+        config: { root: dir },
+        middlewares: {
+          use: (
+            fn: (req: { url?: string; method?: string }, res: unknown, next: () => void) => void
+          ) => {
+            middlewares.push(fn);
+          },
+        },
+      });
+      expect(middlewares).toHaveLength(1);
+      const middleware = middlewares[0];
+
+      // Without index.html, GET / and GET /?scene=grid rewrite to /preview.html preserving query params.
+      const rootReq = { url: "/", method: "GET" };
+      let nextCalled = false;
+      middleware(rootReq, {}, () => {
+        nextCalled = true;
+      });
+      expect(nextCalled).toBe(true);
+      expect(rootReq.url).toBe("/preview.html");
+
+      const queryReq = { url: "/?scene=grid&contentId=42", method: "GET" };
+      middleware(queryReq, {}, () => {});
+      expect(queryReq.url).toBe("/preview.html?scene=grid&contentId=42");
+
+      // Non-root routes and POST requests are left untouched.
+      const assetReq = { url: "/src/preview.tsx", method: "GET" };
+      middleware(assetReq, {}, () => {});
+      expect(assetReq.url).toBe("/src/preview.tsx");
+
+      const postReq = { url: "/", method: "POST" };
+      middleware(postReq, {}, () => {});
+      expect(postReq.url).toBe("/");
+
+      // Once index.html exists, GET / is never hijacked.
+      fs.writeFileSync(path.join(dir, "index.html"), "<!doctype html><h1>Existing</h1>\n");
+      const existingIndexReq = { url: "/", method: "GET" };
+      middleware(existingIndexReq, {}, () => {});
+      expect(existingIndexReq.url).toBe("/");
+    });
   });
 });

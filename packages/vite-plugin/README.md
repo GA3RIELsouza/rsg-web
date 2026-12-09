@@ -90,7 +90,7 @@ Graduate from zero-config `rsg-web preview` to a full custom Vite + Vitest (+ op
 pnpm exec rsg-web init [--entry src/App.tsx] [--pkg-root public] [--playwright] [--dry-run] [--force]
 ```
 
-- Scaffolds `vite.config.ts`, `vitest.config.ts`, `preview.html`, `src/preview.tsx`, and `src/rsg-web-env.d.ts` (plus `playwright.config.ts` and `tests/visual/stage.spec.ts` when `--playwright` is passed).
+- Scaffolds `vite.config.ts` (with `loadTsconfigAliases` and `previewHtml: "preview.html"` fallback on `/` when no `index.html` exists), `vitest.config.ts` (with `loadTsconfigAliases`), `preview.html`, `src/preview.tsx`, and `src/rsg-web-env.d.ts` (plus `playwright.config.ts` and `tests/visual/stage.spec.ts` when `--playwright` is passed).
 - Non-destructive by default: existing files are skipped with a summary notice unless `--force` is specified; use `--dry-run` to preview planned actions without writing files.
 
 ## License
