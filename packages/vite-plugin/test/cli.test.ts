@@ -160,6 +160,10 @@ describe("@rsg-web/vite-plugin zero-config preview CLI", () => {
     expect(plainCode).toContain('import * as EntryModule from "/src/App.tsx";');
     expect(plainCode).toContain("mountRsgApp(");
     expect(plainCode).toContain("createKeyboardFocusBridge(");
+    expect(plainCode).toContain("onLaunchParams: (params) => applyLaunchParams(params)");
+    expect(plainCode).toContain("onInputParams: (params) => applyInputParams(params)");
+    expect(plainCode).toContain("launchParams={launchParams()}");
+    expect(plainCode).toContain("inputParams={inputParams()}");
     expect(plainCode).not.toContain("attachEcpBridge");
     expect(plainCode).not.toContain("installCorsProxyFetch");
 

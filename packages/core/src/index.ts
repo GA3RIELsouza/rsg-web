@@ -74,9 +74,11 @@ export {
 export {
   createKeyboardFocusBridge,
   DEFAULT_KEY_MAP,
+  DEFAULT_REPEATABLE_KEYS,
   type KeyboardBridgeEventOutcome,
   type KeyboardBridgeEventRecord,
   type KeyboardBridgeEventSource,
+  type KeyboardDispatchOptions,
   type KeyboardFocusBridge,
   type KeyboardFocusBridgeOptions,
 } from "./input/focusBridge";
@@ -142,6 +144,15 @@ export {
   type UnsupportedSingletonEvent,
   type UnsupportedSingletonListener,
 } from "./runtime/shims";
+export {
+  captureStageScreenshot,
+  downloadStageScreenshot,
+  type StageScreenshotDownloadOptions,
+  type StageScreenshotDownloadResult,
+  type StageScreenshotFormat,
+  type StageScreenshotOptions,
+  type StageScreenshotResult,
+} from "./screenshot";
 export {
   cleanupScrollableTextNode,
   getScrollableTextState,

@@ -115,6 +115,7 @@ export function applyHudStateToMountOptions(
       ...hudObj,
       defaultOpen: savedState.isOpen ?? hudObj.defaultOpen,
       defaultFocusBounds: savedState.focusBoundsEnabled ?? hudObj.defaultFocusBounds,
+      defaultSafeAreaGuides: savedState.safeAreaGuidesEnabled ?? hudObj.defaultSafeAreaGuides,
       initialState: savedState,
     };
   }

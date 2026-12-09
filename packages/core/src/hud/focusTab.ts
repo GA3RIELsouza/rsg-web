@@ -331,6 +331,9 @@ export function createFocusTab(options: FocusTabOptions): FocusTabHandle {
         row.dataset.rsgHudKeyPress = entry.press ? "down" : "up";
         row.dataset.rsgHudKeyOutcome = entry.outcome;
         row.dataset.rsgHudKeySource = entry.source;
+        if (entry.repeat) {
+          row.dataset.rsgHudKeyRepeat = "true";
+        }
         Object.assign(row.style, {
           display: "flex",
           flexWrap: "wrap",
@@ -343,7 +346,8 @@ export function createFocusTab(options: FocusTabOptions): FocusTabHandle {
         });
 
         const left = doc.createElement("span");
-        left.textContent = `${formatTimestamp(entry.timestamp)} ${entry.key} (${entry.press ? "down" : "up"})`;
+        const phaseLabel = entry.press ? (entry.repeat ? "down · repeat" : "down") : "up";
+        left.textContent = `${formatTimestamp(entry.timestamp)} ${entry.key} (${phaseLabel})`;
         left.style.color = "#e2e8f0";
 
         const right = doc.createElement("span");

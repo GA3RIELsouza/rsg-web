@@ -118,16 +118,16 @@ Goal: Make missing `pkg:/` assets, unsupported SceneGraph tags, and unsupported 
 - [x] Surface a live **Diagnostics / Warnings** badge and filterable list inside the Dev HUD (plus optional console warnings), with click-to-inspect navigation straight to the offending SceneGraph node
 - [x] Add Vitest coverage for diagnostic recording, deduplication, click-to-inspect linking, and clean disposal
 
-## Phase 12 — TV Ergonomics: Safe-Area Guides, In-HUD Deep-Link/Input & Key Repeat (Next Priority)
+## Phase 12 — TV Ergonomics: Safe-Area Guides, In-HUD Deep-Link/Input & Key Repeat (Complete)
 
 Goal: Deliver day-to-day TV UI development controls directly inside the Dev HUD and realistic remote hold/repeat behavior.
 
-- [ ] Add toggleable TV overscan **Safe-Area Guides** (`90%` Title-Safe and `93%` Action-Safe dashed overlays scaled to `1920×1080` / `1280×720`, persisted in HUD state across HMR and off by default so Playwright golden snapshots remain pixel-identical)
-- [ ] Add an in-HUD **Deep-Link & Input Tester** (key/value pairs with **Send Launch** and **Send Input** actions wired to `dispatchRuntimeLaunchParams` / `dispatchRuntimeInput` and preview root props) so developers can test deep links without `--ecp` or `curl`
-- [ ] Add a one-click **Save PNG Screenshot** action inside the Dev HUD (backed by Canvas rasterization with clean-room SVG fallback)
-- [ ] Support realistic remote key-repeat / hold behavior in `createKeyboardFocusBridge` (`KeyboardEvent.repeat` handling) and press-and-hold repeat on HUD virtual remote D-pad buttons
+- [x] Add toggleable TV overscan **Safe-Area Guides** (`90%` Title-Safe and `93%` Action-Safe dashed overlays scaled to `1920×1080` / `1280×720`, persisted in HUD state across HMR and off by default so Playwright golden snapshots remain pixel-identical)
+- [x] Add an in-HUD **Deep-Link & Input Tester** (key/value pairs with **Send Launch** and **Send Input** actions wired to `dispatchRuntimeLaunchParams` / `dispatchRuntimeInput` and preview root props) so developers can test deep links without `--ecp` or `curl`
+- [x] Add a one-click **Save PNG Screenshot** action inside the Dev HUD (backed by Canvas rasterization with clean-room SVG fallback)
+- [x] Support realistic remote key-repeat / hold behavior in `createKeyboardFocusBridge` (`KeyboardEvent.repeat` handling) and press-and-hold repeat on HUD virtual remote D-pad buttons
 
-## Phase 13 — Consumer Scaffolding (`rsg-web init`) & Custom Preview CSS
+## Phase 13 — Consumer Scaffolding (`rsg-web init`) & Custom Preview CSS (Next Priority)
 
 Goal: Remove the manual setup cliff between zero-config `rsg-web preview` and a full custom Vite + Vitest + Playwright workflow.
 

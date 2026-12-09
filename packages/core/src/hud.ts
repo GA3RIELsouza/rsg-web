@@ -5,10 +5,12 @@ import {
   type RemoteKeyName,
 } from "@roku-sdk/interfaces";
 
+import { createDeepLinkSection } from "./hud/deepLinkSection";
 import { createDiagnosticsTab } from "./hud/diagnosticsTab";
 import { createFocusTab } from "./hud/focusTab";
 import { createInspectorTab } from "./hud/inspectorTab";
 import { createRegistryTab } from "./hud/registryTab";
+import { createSafeAreaOverlay } from "./hud/safeAreaOverlay";
 import { createShortcutsSection } from "./hud/shortcuts";
 import { findFocusedNode, isNodeInTree } from "./hud/utils";
 import type { KeyboardFocusBridge } from "./input/focusBridge";
@@ -19,6 +21,10 @@ import {
   updateRuntimeDeviceInfo,
   updateRuntimeResolution,
 } from "./runtime/shims";
+import {
+  downloadStageScreenshot,
+  type StageScreenshotDownloadResult,
+} from "./screenshot";
 import {
   DEFAULT_STAGE_HEIGHT,
   DEFAULT_STAGE_WIDTH,
@@ -85,6 +91,7 @@ export interface DevHudStateSnapshot {
   resolution: { width: number; height: number };
   activeProfileId: string;
   focusBoundsEnabled: boolean;
+  safeAreaGuidesEnabled?: boolean;
   activeTab?: DevHudTab;
 }
 
@@ -94,6 +101,7 @@ export interface DevHudOptions {
   focusBridge?: KeyboardFocusBridge;
   defaultOpen?: boolean;
   defaultFocusBounds?: boolean;
+  defaultSafeAreaGuides?: boolean;
   defaultTab?: DevHudTab;
   /** Optional saved HUD state snapshot to restore immediately (used across HMR remounts). */
   initialState?: Partial<DevHudStateSnapshot>;
@@ -101,6 +109,9 @@ export interface DevHudOptions {
   profiles?: DeviceProfilePreset[];
   onProfileChange?: (profile: DeviceProfilePreset) => void;
   onResolutionChange?: (resolution: DevHudResolution) => void;
+  onLaunchParams?: (params: Record<string, string>) => void;
+  onInputParams?: (params: Record<string, string>) => void;
+  onScreenshot?: (result: StageScreenshotDownloadResult) => void;
 }
 
 export interface DevHudHandle {
@@ -112,6 +123,8 @@ export interface DevHudHandle {
   setActiveTab: (tab: DevHudTab) => void;
   isFocusBoundsEnabled: () => boolean;
   setFocusBoundsEnabled: (enabled: boolean) => void;
+  isSafeAreaGuidesEnabled: () => boolean;
+  setSafeAreaGuidesEnabled: (enabled: boolean) => void;
   isPickerActive: () => boolean;
   setPickerActive: (active: boolean) => void;
   getSelectedNode: () => HostNode | null;
@@ -125,6 +138,10 @@ export interface DevHudHandle {
   refreshTree: () => void;
   destroy: () => void;
 }
+
+const REMOTE_HOLD_DELAY_MS = 350;
+const REMOTE_REPEAT_INTERVAL_MS = 110;
+const SCREENSHOT_FEEDBACK_MS = 1500;
 
 function detectInitialProfileId(profiles: DeviceProfilePreset[]): string {
   const current = getRuntimeDeviceInfo();
@@ -142,14 +159,32 @@ function detectInitialProfileId(profiles: DeviceProfilePreset[]): string {
   return profiles[0]?.id ?? "os16-opengl";
 }
 
-function createRemoteButton(
-  doc: Document,
-  label: string,
-  key: RemoteKeyName,
-  onTrigger: (key: RemoteKeyName) => void,
-  disabled: boolean,
-  accent = false
-): HTMLButtonElement {
+interface RemoteButtonOptions {
+  doc: Document;
+  win: Window | null;
+  label: string;
+  key: RemoteKeyName;
+  onClickTrigger: (key: RemoteKeyName) => void;
+  onHoldKey?: (key: RemoteKeyName, press: boolean, repeat?: boolean) => void;
+  disabled: boolean;
+  accent?: boolean;
+  repeatable?: boolean;
+  registerCleanup?: (fn: () => void) => void;
+}
+
+function createRemoteButton(opts: RemoteButtonOptions): HTMLButtonElement {
+  const {
+    doc,
+    win,
+    label,
+    key,
+    onClickTrigger,
+    onHoldKey,
+    disabled,
+    accent = false,
+    repeatable = false,
+    registerCleanup,
+  } = opts;
   const btn = doc.createElement("button");
   btn.type = "button";
   btn.tabIndex = -1;
@@ -167,12 +202,117 @@ function createRemoteButton(
     cursor: disabled ? "not-allowed" : "pointer",
     lineHeight: "1.2",
   });
-  btn.addEventListener("mousedown", (e) => e.preventDefault());
-  btn.addEventListener("click", () => {
-    if (!disabled) {
-      onTrigger(key);
+
+  if (!repeatable || !onHoldKey || disabled) {
+    btn.addEventListener("mousedown", (e) => e.preventDefault());
+    btn.addEventListener("click", () => {
+      if (!disabled) {
+        onClickTrigger(key);
+      }
+    });
+    return btn;
+  }
+
+  let holding = false;
+  let suppressNextClick = false;
+  let holdDelayTimer: ReturnType<typeof setTimeout> | null = null;
+  let repeatIntervalTimer: ReturnType<typeof setInterval> | null = null;
+
+  const clearTimers = () => {
+    if (holdDelayTimer !== null) {
+      clearTimeout(holdDelayTimer);
+      holdDelayTimer = null;
     }
+    if (repeatIntervalTimer !== null) {
+      clearInterval(repeatIntervalTimer);
+      repeatIntervalTimer = null;
+    }
+  };
+
+  const onWindowRelease = () => {
+    stopHold(true, false);
+  };
+
+  const onWindowBlur = () => {
+    stopHold(true, true);
+  };
+
+  const detachGlobalListeners = () => {
+    if (!win) {
+      return;
+    }
+    win.removeEventListener("pointerup", onWindowRelease);
+    win.removeEventListener("mouseup", onWindowRelease);
+    win.removeEventListener("blur", onWindowBlur);
+  };
+
+  const stopHold = (emitRelease: boolean, clearClickSuppression: boolean) => {
+    clearTimers();
+    detachGlobalListeners();
+    if (clearClickSuppression) {
+      suppressNextClick = false;
+    }
+    if (!holding) {
+      return;
+    }
+    holding = false;
+    if (emitRelease) {
+      onHoldKey(key, false);
+    }
+  };
+
+  const startHold = (event: Event) => {
+    if ("button" in event && (event as MouseEvent).button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    if (holding) {
+      return;
+    }
+    holding = true;
+    suppressNextClick = true;
+    onHoldKey(key, true, false);
+
+    if (win) {
+      win.addEventListener("pointerup", onWindowRelease);
+      win.addEventListener("mouseup", onWindowRelease);
+      win.addEventListener("blur", onWindowBlur);
+    }
+
+    holdDelayTimer = setTimeout(() => {
+      holdDelayTimer = null;
+      if (!holding) {
+        return;
+      }
+      onHoldKey(key, true, true);
+      repeatIntervalTimer = setInterval(() => {
+        if (!holding) {
+          stopHold(false, true);
+          return;
+        }
+        onHoldKey(key, true, true);
+      }, REMOTE_REPEAT_INTERVAL_MS);
+    }, REMOTE_HOLD_DELAY_MS);
+  };
+
+  btn.addEventListener("pointerdown", startHold);
+  btn.addEventListener("mousedown", startHold);
+  btn.addEventListener("pointerup", () => stopHold(true, false));
+  btn.addEventListener("mouseup", () => stopHold(true, false));
+  btn.addEventListener("pointerleave", () => stopHold(true, true));
+  btn.addEventListener("pointercancel", () => stopHold(true, true));
+  btn.addEventListener("click", () => {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      return;
+    }
+    onClickTrigger(key);
   });
+
+  registerCleanup?.(() => {
+    stopHold(false, true);
+  });
+
   return btn;
 }
 
@@ -239,7 +379,11 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
   let focusRingEl: HTMLDivElement | null = null;
   let pickHighlightEl: HTMLDivElement | null = null;
   let prevStageCursor = "";
+  let screenshotFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+  const remoteHoldCleanups = new Set<() => void>();
   let destroyed = false;
+
+  const safeAreaOverlay = createSafeAreaOverlay(stage, options.defaultSafeAreaGuides === true);
 
   const hudRoot = doc.createElement("div");
   hudRoot.dataset.rsgHud = "";
@@ -399,13 +543,20 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
   resolutionGroup.appendChild(res720Btn);
   toolbarRow.appendChild(resolutionGroup);
 
+  const toolbarActions = doc.createElement("div");
+  Object.assign(toolbarActions.style, {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+  });
+
   const pickBtn = doc.createElement("button");
   pickBtn.type = "button";
   pickBtn.tabIndex = -1;
   pickBtn.dataset.rsgHudPick = "";
   pickBtn.textContent = "Pick Node";
   Object.assign(pickBtn.style, {
-    padding: "4px 10px",
+    padding: "4px 8px",
     borderRadius: "6px",
     border: "1px solid rgba(148, 163, 184, 0.3)",
     background: "rgba(30, 41, 59, 0.85)",
@@ -418,7 +569,53 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
   pickBtn.addEventListener("click", () => {
     setPickerActive(!pickerActive);
   });
-  toolbarRow.appendChild(pickBtn);
+
+  const screenshotBtn = doc.createElement("button");
+  screenshotBtn.type = "button";
+  screenshotBtn.tabIndex = -1;
+  screenshotBtn.dataset.rsgHudScreenshot = "";
+  screenshotBtn.textContent = "Save PNG";
+  Object.assign(screenshotBtn.style, {
+    padding: "4px 8px",
+    borderRadius: "6px",
+    border: "1px solid rgba(148, 163, 184, 0.3)",
+    background: "rgba(30, 41, 59, 0.85)",
+    color: "#e2e8f0",
+    fontSize: "11px",
+    fontWeight: "600",
+    cursor: "pointer",
+  });
+  screenshotBtn.addEventListener("mousedown", (e) => e.preventDefault());
+  screenshotBtn.addEventListener("click", () => {
+    if (destroyed) {
+      return;
+    }
+    const result = downloadStageScreenshot(host, stage);
+    options.onScreenshot?.(result);
+    screenshotBtn.textContent = "Saved!";
+    screenshotBtn.dataset.rsgHudScreenshotStatus = "saved";
+    screenshotBtn.style.border = "1px solid #34d399";
+    screenshotBtn.style.background = "rgba(16, 185, 129, 0.25)";
+    screenshotBtn.style.color = "#ecfdf5";
+    if (screenshotFeedbackTimer !== null) {
+      clearTimeout(screenshotFeedbackTimer);
+    }
+    screenshotFeedbackTimer = setTimeout(() => {
+      screenshotFeedbackTimer = null;
+      if (destroyed) {
+        return;
+      }
+      screenshotBtn.textContent = "Save PNG";
+      delete screenshotBtn.dataset.rsgHudScreenshotStatus;
+      screenshotBtn.style.border = "1px solid rgba(148, 163, 184, 0.3)";
+      screenshotBtn.style.background = "rgba(30, 41, 59, 0.85)";
+      screenshotBtn.style.color = "#e2e8f0";
+    }, SCREENSHOT_FEEDBACK_MS);
+  });
+
+  toolbarActions.appendChild(pickBtn);
+  toolbarActions.appendChild(screenshotBtn);
+  toolbarRow.appendChild(toolbarActions);
   controlsSection.appendChild(toolbarRow);
 
   const profileRow = doc.createElement("label");
@@ -473,6 +670,26 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
   focusLabel.appendChild(focusCheckbox);
   focusLabel.appendChild(doc.createTextNode("Show focus bounds overlay"));
   controlsSection.appendChild(focusLabel);
+
+  const safeAreaLabel = doc.createElement("label");
+  Object.assign(safeAreaLabel.style, {
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+    cursor: "pointer",
+    fontSize: "12px",
+    color: "#cbd5e1",
+  });
+  const safeAreaCheckbox = doc.createElement("input");
+  safeAreaCheckbox.type = "checkbox";
+  safeAreaCheckbox.checked = safeAreaOverlay.isEnabled();
+  safeAreaCheckbox.dataset.rsgHudSafeAreaToggle = "";
+  safeAreaCheckbox.addEventListener("change", () => {
+    setSafeAreaGuidesEnabled(safeAreaCheckbox.checked);
+  });
+  safeAreaLabel.appendChild(safeAreaCheckbox);
+  safeAreaLabel.appendChild(doc.createTextNode("Show TV safe-area guides (90% / 93%)"));
+  controlsSection.appendChild(safeAreaLabel);
   panel.appendChild(controlsSection);
 
   const remoteSection = doc.createElement("div");
@@ -495,6 +712,17 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     focusBridge.dispatchKey(key, false);
   };
 
+  const dispatchRemoteHoldKey = (key: RemoteKeyName, press: boolean, repeat = false) => {
+    if (!focusBridge || destroyed) {
+      return;
+    }
+    focusBridge.dispatchKey(key, press, repeat ? { repeat: true } : undefined);
+  };
+
+  const registerHoldCleanup = (fn: () => void) => {
+    remoteHoldCleanups.add(fn);
+  };
+
   const remoteDisabled = !focusBridge;
   const dpadGrid = doc.createElement("div");
   Object.assign(dpadGrid.style, {
@@ -503,23 +731,33 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     gap: "4px",
   });
 
+  const makeRemoteBtn = (
+    label: string,
+    key: RemoteKeyName,
+    extra: { accent?: boolean; repeatable?: boolean } = {}
+  ) =>
+    createRemoteButton({
+      doc,
+      win,
+      label,
+      key,
+      onClickTrigger: triggerRemoteKey,
+      onHoldKey: extra.repeatable ? dispatchRemoteHoldKey : undefined,
+      disabled: remoteDisabled,
+      accent: extra.accent,
+      repeatable: extra.repeatable,
+      registerCleanup: extra.repeatable ? registerHoldCleanup : undefined,
+    });
+
   const makeSpacer = () => doc.createElement("div");
   dpadGrid.appendChild(makeSpacer());
-  dpadGrid.appendChild(createRemoteButton(doc, "▲", RemoteKey.Up, triggerRemoteKey, remoteDisabled));
+  dpadGrid.appendChild(makeRemoteBtn("▲", RemoteKey.Up, { repeatable: true }));
   dpadGrid.appendChild(makeSpacer());
-  dpadGrid.appendChild(
-    createRemoteButton(doc, "◀", RemoteKey.Left, triggerRemoteKey, remoteDisabled)
-  );
-  dpadGrid.appendChild(
-    createRemoteButton(doc, "OK", RemoteKey.Select, triggerRemoteKey, remoteDisabled, true)
-  );
-  dpadGrid.appendChild(
-    createRemoteButton(doc, "▶", RemoteKey.Right, triggerRemoteKey, remoteDisabled)
-  );
+  dpadGrid.appendChild(makeRemoteBtn("◀", RemoteKey.Left, { repeatable: true }));
+  dpadGrid.appendChild(makeRemoteBtn("OK", RemoteKey.Select, { accent: true }));
+  dpadGrid.appendChild(makeRemoteBtn("▶", RemoteKey.Right, { repeatable: true }));
   dpadGrid.appendChild(makeSpacer());
-  dpadGrid.appendChild(
-    createRemoteButton(doc, "▼", RemoteKey.Down, triggerRemoteKey, remoteDisabled)
-  );
+  dpadGrid.appendChild(makeRemoteBtn("▼", RemoteKey.Down, { repeatable: true }));
   dpadGrid.appendChild(makeSpacer());
   remoteSection.appendChild(dpadGrid);
 
@@ -529,24 +767,22 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     gridTemplateColumns: "repeat(5, 1fr)",
     gap: "4px",
   });
-  utilRow.appendChild(
-    createRemoteButton(doc, "Back", RemoteKey.Back, triggerRemoteKey, remoteDisabled)
-  );
-  utilRow.appendChild(
-    createRemoteButton(doc, "*", RemoteKey.Info, triggerRemoteKey, remoteDisabled)
-  );
-  utilRow.appendChild(
-    createRemoteButton(doc, "↺", RemoteKey.InstantReplay, triggerRemoteKey, remoteDisabled)
-  );
-  utilRow.appendChild(
-    createRemoteButton(doc, "⏯", RemoteKey.Play, triggerRemoteKey, remoteDisabled)
-  );
-  utilRow.appendChild(createRemoteButton(doc, "-", "Lit_-", triggerRemoteKey, remoteDisabled));
+  utilRow.appendChild(makeRemoteBtn("Back", RemoteKey.Back));
+  utilRow.appendChild(makeRemoteBtn("*", RemoteKey.Info));
+  utilRow.appendChild(makeRemoteBtn("↺", RemoteKey.InstantReplay));
+  utilRow.appendChild(makeRemoteBtn("⏯", RemoteKey.Play));
+  utilRow.appendChild(makeRemoteBtn("-", "Lit_-"));
   remoteSection.appendChild(utilRow);
 
   const shortcutsSection = createShortcutsSection(doc, { focusBridge, toggleKey });
   remoteSection.appendChild(shortcutsSection.element);
   panel.appendChild(remoteSection);
+
+  const deepLinkSection = createDeepLinkSection(doc, {
+    onLaunchParams: options.onLaunchParams,
+    onInputParams: options.onInputParams,
+  });
+  panel.appendChild(deepLinkSection.element);
 
   // Navigation Tabs (Inspector / Focus / Registry / Diagnostics)
   const tabsBar = doc.createElement("div");
@@ -1008,6 +1244,14 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     renderFocusRing();
   };
 
+  const setSafeAreaGuidesEnabled = (enabled: boolean) => {
+    if (destroyed) {
+      return;
+    }
+    safeAreaOverlay.setEnabled(enabled);
+    safeAreaCheckbox.checked = safeAreaOverlay.isEnabled();
+  };
+
   const selectNode = (node: HostNode | null) => {
     selectedNode = node && isNodeInTree(host.rootNode, node) ? node : null;
     if (open && activeTab === "inspector") {
@@ -1093,6 +1337,9 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
       activeProfileId,
       focusBoundsEnabled,
     };
+    if (safeAreaOverlay.isEnabled()) {
+      snapshot.safeAreaGuidesEnabled = true;
+    }
     if (activeTab !== "inspector") {
       snapshot.activeTab = activeTab;
     }
@@ -1118,6 +1365,9 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     }
     if (typeof state.focusBoundsEnabled === "boolean") {
       setFocusBoundsEnabled(state.focusBoundsEnabled);
+    }
+    if (typeof state.safeAreaGuidesEnabled === "boolean") {
+      setSafeAreaGuidesEnabled(state.safeAreaGuidesEnabled);
     }
     if (
       state.activeTab === "inspector" ||
@@ -1155,6 +1405,8 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
     setActiveTab,
     isFocusBoundsEnabled: () => focusBoundsEnabled,
     setFocusBoundsEnabled,
+    isSafeAreaGuidesEnabled: () => safeAreaOverlay.isEnabled(),
+    setSafeAreaGuidesEnabled,
     isPickerActive: () => pickerActive,
     setPickerActive,
     getSelectedNode: () => selectedNode,
@@ -1176,6 +1428,15 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
       }
       setPickerActive(false);
       destroyed = true;
+      if (screenshotFeedbackTimer !== null) {
+        clearTimeout(screenshotFeedbackTimer);
+        screenshotFeedbackTimer = null;
+      }
+      for (const cleanupHold of remoteHoldCleanups) {
+        cleanupHold();
+      }
+      remoteHoldCleanups.clear();
+      safeAreaOverlay.destroy();
       inspectorTab.destroy();
       focusTab.destroy();
       diagnosticsTab.destroy();

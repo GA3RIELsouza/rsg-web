@@ -13,6 +13,7 @@ export interface KeyboardBridgeEventRecord {
   press: boolean;
   source: KeyboardBridgeEventSource;
   outcome: KeyboardBridgeEventOutcome;
+  repeat?: boolean;
 }
 
 export interface KeyboardFocusBridgeOptions {
@@ -22,18 +23,33 @@ export interface KeyboardFocusBridgeOptions {
   keyMap?: Record<string, RemoteKeyName>;
   /** Ignore keyboard events originating from editable controls (default: true). */
   ignoreEditableTargets?: boolean;
+  /** Allow repeated keydown events while a repeatable key is held (default: true). */
+  allowRepeat?: boolean;
+  /** Remote keys eligible for key-repeat when held down (default: Up, Down, Left, Right). */
+  repeatableKeys?: Iterable<RemoteKeyName>;
+}
+
+export interface KeyboardDispatchOptions {
+  repeat?: boolean;
 }
 
 export interface KeyboardFocusBridge {
   attach: (target?: EventTarget) => () => void;
   detach: () => void;
-  dispatchKey: (key: RemoteKeyName, press: boolean) => boolean;
+  dispatchKey: (key: RemoteKeyName, press: boolean, options?: KeyboardDispatchOptions) => boolean;
   mapKeyboardEvent: (event: Pick<KeyboardEvent, "key" | "code">) => RemoteKeyName | undefined;
   getFocusActive: () => boolean;
   getHandledKeys: () => Record<string, boolean> | undefined;
   getKeyMap: () => Record<string, RemoteKeyName>;
   onKeyAttempt: (listener: (entry: KeyboardBridgeEventRecord) => void) => () => void;
 }
+
+export const DEFAULT_REPEATABLE_KEYS: readonly RemoteKeyName[] = [
+  RemoteKey.Up,
+  RemoteKey.Down,
+  RemoteKey.Left,
+  RemoteKey.Right,
+];
 
 export const DEFAULT_KEY_MAP: Record<string, RemoteKeyName> = {
   ArrowUp: RemoteKey.Up,
@@ -128,6 +144,10 @@ export function createKeyboardFocusBridge(
 ): KeyboardFocusBridge {
   const keyMap = { ...DEFAULT_KEY_MAP, ...options.keyMap };
   const ignoreEditableTargets = options.ignoreEditableTargets !== false;
+  const allowRepeat = options.allowRepeat !== false;
+  const repeatableKeySet = new Set<RemoteKeyName>(
+    options.repeatableKeys ?? DEFAULT_REPEATABLE_KEYS
+  );
   const attemptListeners = new Set<(entry: KeyboardBridgeEventRecord) => void>();
   let cleanup: (() => void) | undefined;
 
@@ -163,9 +183,11 @@ export function createKeyboardFocusBridge(
   const dispatchKeyInternal = (
     key: RemoteKeyName,
     press: boolean,
-    source: KeyboardBridgeEventSource
+    source: KeyboardBridgeEventSource,
+    repeat = false
   ): boolean => {
     const timestamp = Date.now();
+    const repeatFields = repeat ? { repeat: true } : {};
     if (!getFocusActive()) {
       emitAttempt({
         timestamp,
@@ -173,6 +195,7 @@ export function createKeyboardFocusBridge(
         press,
         source,
         outcome: "blocked_focus_inactive",
+        ...repeatFields,
       });
       return false;
     }
@@ -184,6 +207,7 @@ export function createKeyboardFocusBridge(
         press,
         source,
         outcome: "unhandled_key",
+        ...repeatFields,
       });
       return false;
     }
@@ -194,12 +218,17 @@ export function createKeyboardFocusBridge(
       press,
       source,
       outcome: "handled",
+      ...repeatFields,
     });
     return true;
   };
 
-  const dispatchKey = (key: RemoteKeyName, press: boolean): boolean => {
-    return dispatchKeyInternal(key, press, "programmatic");
+  const dispatchKey = (
+    key: RemoteKeyName,
+    press: boolean,
+    dispatchOptions?: KeyboardDispatchOptions
+  ): boolean => {
+    return dispatchKeyInternal(key, press, "programmatic", Boolean(dispatchOptions?.repeat));
   };
 
   const attach = (target: EventTarget = window): (() => void) => {
@@ -214,7 +243,14 @@ export function createKeyboardFocusBridge(
       if (!mapped) {
         return;
       }
-      if (dispatchKeyInternal(mapped, press, "keyboard")) {
+      const isRepeat = press && Boolean(event.repeat);
+      if (isRepeat && (!allowRepeat || !repeatableKeySet.has(mapped))) {
+        if (getFocusActive()) {
+          event.preventDefault();
+        }
+        return;
+      }
+      if (dispatchKeyInternal(mapped, press, "keyboard", isRepeat)) {
         event.preventDefault();
       }
     };

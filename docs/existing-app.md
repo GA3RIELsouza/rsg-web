@@ -62,8 +62,8 @@ The virtual preview bootstrap automatically passes these reactive props to your 
 - `keyEvent`: `RemoteKeyEvent | null`
 - `focusActive`: `boolean` (automatically paused while a native `StandardDialog` / `StandardKeyboardDialog` modal is open)
 - `setHandledKeys`: `(keys: Record<string, boolean>) => void`
-- `launchParams`: `Record<string, string>` (initialized from URL query parameters and updated by ECP `POST /launch/dev`)
-- `inputParams`: `Record<string, string> | null` (updated by ECP `POST /input`)
+- `launchParams`: `Record<string, string>` (initialized from URL query parameters and updated by the HUD **Deep-Link & Input** tester or ECP `POST /launch/dev`)
+- `inputParams`: `Record<string, string> | null` (updated by the HUD **Deep-Link & Input** tester or ECP `POST /input`)
 
 ---
 
@@ -171,7 +171,7 @@ mountRsgAppWithHmr(
 );
 ```
 
-`mountRsgAppWithHmr` snapshots and restores Dev HUD state (open drawer, active tab, stage resolution, device profile, and focus-bounds overlay) across `.tsx` HMR edits without a full browser reload.
+`mountRsgAppWithHmr` snapshots and restores Dev HUD state (open drawer, active tab, stage resolution, device profile, focus-bounds overlay, and TV safe-area guides) across `.tsx` HMR edits without a full browser reload.
 
 ---
 
@@ -317,7 +317,9 @@ mountRsgApp(() => <App />, {
 
 Pass `hud: { focusBridge: bridge }` (enabled by default in `rsg-web preview`) and press **`F12`** or click the floating **RSG HUD** pill in the bottom-right corner:
 
-- **Desktop-to-Remote Keyboard Shortcuts:** `Arrow` keys → D-pad, `Enter` → `OK` (`Select`), `Escape`/`Backspace` → `Back`, `*` or `o` → `Options` (`Info`), `r` → `InstantReplay`, `Space` → `Play`. Shortcuts are automatically ignored whenever focus is inside `<input>`, `<textarea>`, `<select>`, or `[contenteditable]` elements. Expand **Keyboard Shortcuts** inside the HUD for the live map.
+- **Desktop-to-Remote Keyboard Shortcuts & Key Repeat:** `Arrow` keys → D-pad (with realistic hold/repeat on D-pad keys while suppressing duplicate repeat spam on action keys like `Select` and `Back`), `Enter` → `OK` (`Select`), `Escape`/`Backspace` → `Back`, `*` or `o` → `Options` (`Info`), `r` → `InstantReplay`, `Space` → `Play`. Holding the on-screen HUD virtual remote D-pad buttons also repeats automatically (`350ms` delay, `110ms` cadence). Shortcuts are automatically ignored whenever focus is inside `<input>`, `<textarea>`, `<select>`, or `[contenteditable]` elements. Expand **Keyboard Shortcuts** inside the HUD for the live map.
+- **Deep-Link & Input Tester:** Expand **Deep-Link & Input** inside the HUD to apply quick presets (`Movie`, `Episode`, `Live`) or add/edit custom `key=value` parameters and dispatch **Send Launch** (`LaunchConfig` + preview `launchParams` + URL query sync) or **Send Input** (`Input` + preview `inputParams`) without starting `--ecp` or running `curl`.
+- **TV Safe-Area Guides & Save PNG Screenshot:** Toggle **Show TV safe-area guides (90% / 93%)** (off by default, persisted across HMR) to overlay dashed `93%` Action-Safe and `90%` Title-Safe overscan bounds scaled to `1920×1080` or `1280×720`. Click **Save PNG** in the HUD toolbar to download a clean-room PNG snapshot of the live stage (excluding HUD overlays, with automatic SVG fallback).
 - **Inspector Tab:** Live case-insensitive tree search by tag, `id`, or `text`; click-to-inspect **Pick Node** cursor on the stage (`Escape` cancels); live `HostNode.runtimeFields` readout (Poster `loadStatus`/bitmap dimensions, Video/Audio `state`/`position`/`duration`); quick actions to **Toggle `visible`** and **Copy Path**.
 - **Focus Tab:** Live `focusActive` indicator (Active vs Paused by modal), current `handledKeys` allow-list badges, clickable **Focused Ancestor Chain** breadcrumbs, and a 50-entry timestamped key-event stream showing `handled`, `blocked_focus_inactive`, and `unhandled_key` outcomes.
 - **Registry Tab:** Inspect, live-edit, add, delete, and clear `rsg-web:registry:*` sections/keys without typing keystrokes into your app.
