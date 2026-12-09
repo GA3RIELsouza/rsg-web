@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **@rsg-web/core**
+  - **Packaging Hygiene (Phase 10):** Bundled the MIT `LICENSE` file in `packages/core/LICENSE` and `"files"` so published `@rsg-web/core` npm tarballs include the license alongside `dist/` and `README.md`.
   - **Consumer Testing Utilities (`@rsg-web/core/testing`, Phase 9):**
     - Added public `@rsg-web/core/testing` subpath export (`packages/core/src/testing.ts` → `dist/testing.js` + `dist/testing.d.ts`) providing `renderRsg`, `pressRemoteKey`, `findByRsgId`, `queryByRsgId`, `findByRsgText`, `queryByRsgText`, `findAllByRsgText`, `queryAllByRsgText`, `waitForTransaction`, and `cleanupRsg` with full TypeScript types.
     - `renderRsg` automatically manages containers, wires `createKeyboardFocusBridge` + modal `focusActive` pause, defaults `errorOverlay: false` so render crashes fail assertions cleanly, awaits the initial SceneGraph transaction, and returns bound query/key/focus helpers (`pressKey`, `findById`, `findByText`, `getFocusedNode`, `unmount`).
@@ -36,6 +37,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Non-DRM `<Video>` preview surface (`video.ts`): visual stage node backed by `HTMLVideoElement` with a clean-room styled preview placeholder overlay, `<contentNode>` prop/child resolution (`url`, `streamFormat`, `title`, `length`), `control` (`play`/`pause`/`resume`/`stop`/`prebuffer`/`replay`/`none`), `seek`, `mute`, `loop`, `enableUI`, and `state`/`position`/`duration` field-change dispatch.
   - Configurable `StageOptions.fontFamily` + `document.fonts` `loadingdone` auto-resync and clean-room Unicode fallbacks for private-use button glyph constants (`@roku-sdk/components/glyphs`).
 - **@rsg-web/vite-plugin**
+  - **Packaging, Ambient Types & Entrypoint Hardening (Phase 10):**
+    - Added ambient TypeScript declarations for `virtual:rsg-web/manifest` (`packages/vite-plugin/env.d.ts`, exported via `@rsg-web/vite-plugin/env`) supporting both `/// <reference types="@rsg-web/vite-plugin/env" />` and `compilerOptions.types`, verified with strict TypeScript compiler diagnostics tests without `src/` files.
+    - Updated `createVirtualBootstrapCode` in `rsg-web preview` to mount an actionable in-stage Error Overlay (`InvalidPreviewEntryError` listing the loaded entry path, actual exported keys excluding `__esModule`, and fix instructions for `export default`/`export function App` or `--entry <path>`) instead of silently returning `null` to a blank screen, while preserving clean HMR disposal and recovery.
+    - Hardened `packages/vite-plugin/src/cli.ts` direct-execution detection with exported `isDirectCliExecution()` using `fs.realpathSync` + `pathToFileURL` (case-insensitive on `win32`) for reliable symlinked binaries and Windows `.cmd`/`.ps1` shims without false positives on programmatic imports.
+    - Bundled `LICENSE` in `packages/vite-plugin/LICENSE` and `"files"`, and added `packages/vite-plugin/test/packaging.test.ts` validating built export targets, shebang, `LICENSE` parity, and strict consumer typechecking.
   - **Real-app onboarding, dedicated ECP port & stateful HMR (Phase 7):**
     - Added RSG `manifest` parser (`manifest.ts`: `parseRsgManifest`, `discoverRsgManifest`, `resolveManifestIconPath`) wired into `rsgWebPlugin` (`virtual:rsg-web/manifest`, `manifestPath` option, automatic `GET /query/icon/dev` icon serving from `mm_icon_focus_fhd` / `mm_icon_focus_hd`) and `rsg-web preview` (`AppInfo`, `ui_resolutions` stage default, HTML `<title>`).
     - Added JSONC `tsconfig.json` path alias & `baseUrl` loader (`tsconfigPaths.ts`: `loadTsconfigAliases` with `extends` support) in `rsg-web preview` plus `--resolution <720p|1080p>`, `--title <name>`, and `--ecp-port <number>` CLI flags.

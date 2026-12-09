@@ -26,6 +26,8 @@ If your app exports its root component as `default` or named `App` from `src/ind
 pnpm exec rsg-web preview
 ```
 
+If the discovered entry file does not export a `default` or `App` component function, `rsg-web preview` displays an actionable in-stage Error Overlay listing the module's actual exports and how to export a root component or pass `--entry <path>` (recovering automatically via HMR once fixed).
+
 Common CLI flags:
 
 ```bash
@@ -186,6 +188,22 @@ Both `rsgWebPlugin()` and `rsg-web preview` auto-discover `<root>/manifest` (ove
 - All raw key-value pairs exposed to `AppInfo.getManifestValue(key)` (returning `string | null`)
 
 In a custom Vite entry, import `virtual:rsg-web/manifest` to access `{ manifest, parsed, appInfo }` and pass them into `mountRsgApp(..., { runtime: { manifest, appInfo } })`.
+
+To enable strict TypeScript types for `virtual:rsg-web/manifest` with zero `TS2307` errors, add the ambient type reference to your project's `src/env.d.ts` (next to `vite/client`):
+
+```ts
+/// <reference types="@rsg-web/vite-plugin/env" />
+```
+
+Or add `"@rsg-web/vite-plugin/env"` to `compilerOptions.types` in `tsconfig.json`:
+
+```json
+{
+  "compilerOptions": {
+    "types": ["vite/client", "@rsg-web/vite-plugin/env"]
+  }
+}
+```
 
 ### `pkg:/` Asset Resolution
 

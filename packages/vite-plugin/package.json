@@ -43,11 +43,16 @@
     "./preview": {
       "types": "./dist/preview.d.ts",
       "import": "./dist/preview.js"
+    },
+    "./env": {
+      "types": "./env.d.ts"
     }
   },
   "files": [
     "dist",
-    "README.md"
+    "env.d.ts",
+    "README.md",
+    "LICENSE"
   ],
   "publishConfig": {
     "access": "public"

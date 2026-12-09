@@ -101,16 +101,16 @@ Goal: Make automated unit/visual testing and team adoption in external RSG 2.0 r
 - [x] Export `@rsg-web/core/testing` public subpath (`renderRsg`, `pressRemoteKey`, `findByRsgId`, `queryByRsgId`, `findByRsgText`, `queryByRsgText`, `findAllByRsgText`, `queryAllByRsgText`, `waitForTransaction`, `cleanupRsg`) with full TypeScript types and Vitest (`happy-dom`) coverage
 - [x] Dedicated onboarding & workflow documentation (`docs/existing-app.md`, `docs/testing.md`, `docs/ecp.md`): end-to-end guides covering `manifest`, `pkg:/` assets, custom fonts, CORS proxy for live APIs, ECP automation, and Vitest + Playwright visual regression setup
 
-## Phase 10 — Packaging, Type Declarations & Entrypoint Hardening (Next Priority)
+## Phase 10 — Packaging, Type Declarations & Entrypoint Hardening (Complete)
 
 Goal: Eliminate first-run consumer paper cuts across TypeScript virtual module types, CLI execution/discovery, and npm package publishing hygiene.
 
-- [ ] Ship ambient TypeScript declarations for `virtual:rsg-web/manifest` (exported from `@rsg-web/vite-plugin`) so strict TypeScript consumers import manifest metadata with zero `TS2307` errors
-- [ ] Replace the silent blank screen in `rsg-web preview` when an entry file lacks a `default` or `App` export with an actionable in-stage Error Overlay diagnostic (explaining how to export a root component or pass `--entry <path>`)
-- [ ] Harden `packages/vite-plugin/src/cli.ts` direct-execution detection using `fs.realpathSync` + `pathToFileURL` so symlinked and Windows `.cmd`/`.ps1` shims execute reliably
-- [ ] Bundle `LICENSE` inside published `@rsg-web/core` and `@rsg-web/vite-plugin` npm tarballs and verify tarball file lists via `pnpm pack --dry-run`
+- [x] Ship ambient TypeScript declarations for `virtual:rsg-web/manifest` (exported from `@rsg-web/vite-plugin/env`) so strict TypeScript consumers import manifest metadata with zero `TS2307` errors
+- [x] Replace the silent blank screen in `rsg-web preview` when an entry file lacks a `default` or `App` export with an actionable in-stage Error Overlay diagnostic (explaining how to export a root component or pass `--entry <path>`)
+- [x] Harden `packages/vite-plugin/src/cli.ts` direct-execution detection using `fs.realpathSync` + `pathToFileURL` so symlinked and Windows `.cmd`/`.ps1` shims execute reliably
+- [x] Bundle `LICENSE` inside published `@rsg-web/core` and `@rsg-web/vite-plugin` npm tarballs and verify tarball file lists via `pnpm pack --dry-run`
 
-## Phase 11 — Runtime Diagnostics, Unknown-Node Warnings & Asset Visibility
+## Phase 11 — Runtime Diagnostics, Unknown-Node Warnings & Asset Visibility (Next Priority)
 
 Goal: Make missing `pkg:/` assets, unsupported SceneGraph tags, and unsupported runtime singletons immediately visible instead of failing silently.
 

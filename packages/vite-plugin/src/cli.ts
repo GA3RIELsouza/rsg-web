@@ -1,5 +1,8 @@
 #!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
 import process from "node:process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   formatCliHelp,
@@ -68,13 +71,51 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
   }
 }
 
-const isDirectExecution =
-  typeof process.argv[1] === "string" &&
-  (process.argv[1].endsWith("cli.js") ||
-    process.argv[1].endsWith("cli.ts") ||
-    process.argv[1].endsWith("rsg-web"));
+export interface DirectCliExecutionOptions {
+  realpathSync?: (targetPath: string) => string;
+  platform?: NodeJS.Platform;
+}
 
-if (isDirectExecution) {
+function resolveCanonicalFileUrl(targetPath: string, realpath: (p: string) => string): string {
+  const resolved = path.resolve(targetPath);
+  let canonical = resolved;
+  try {
+    canonical = realpath(resolved);
+  } catch {
+    // Fall back to resolved path when target does not exist on disk (e.g. synthetic test paths).
+  }
+  return pathToFileURL(path.normalize(canonical)).href;
+}
+
+export function isDirectCliExecution(
+  argv1: string | undefined = process.argv[1],
+  moduleUrl: string = import.meta.url,
+  options: DirectCliExecutionOptions = {}
+): boolean {
+  if (typeof argv1 !== "string" || argv1.trim().length === 0) {
+    return false;
+  }
+
+  let modulePath: string;
+  try {
+    modulePath = moduleUrl.startsWith("file:") ? fileURLToPath(moduleUrl) : moduleUrl;
+  } catch {
+    return false;
+  }
+
+  const realpath = options.realpathSync ?? ((p: string) => fs.realpathSync(p));
+  const platform = options.platform ?? process.platform;
+
+  const entryUrl = resolveCanonicalFileUrl(argv1, realpath);
+  const currentUrl = resolveCanonicalFileUrl(modulePath, realpath);
+
+  if (platform === "win32") {
+    return entryUrl.toLowerCase() === currentUrl.toLowerCase();
+  }
+  return entryUrl === currentUrl;
+}
+
+if (isDirectCliExecution()) {
   void runCli().then((code) => {
     if (code !== 0) {
       process.exit(code);

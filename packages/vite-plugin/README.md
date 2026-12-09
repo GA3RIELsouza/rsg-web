@@ -9,7 +9,7 @@ Vite plugin for compiling **RSG 2.0 SolidJS TypeScript applications** (`@roku-sd
 - Deduplicates stateful singletons (`solid-js`, `@roku-sdk/solid`, `@roku-sdk/common`, `@roku-sdk/interfaces`).
 - Keeps `import "@rsg-web/core/shims"` ahead of Babel-injected `@roku-sdk/solid` imports in `.tsx` entry files.
 - Stubs `.xml` and `.brs` imports, resolves `pkg:/` asset paths, wraps bare PNG/JPEG/WebP imports into `{ uri, dimensions }`, and defines `__DEV__`, `__SIGNAL__`, `__BASE_LOG_LEVEL__`, and `__CURRENT_LOG_LEVEL__`.
-- Auto-discovers RSG `manifest` files (`title`, `subtitle`, `major_version`/`minor_version`/`build_version`, `ui_resolutions`, `mm_icon_focus_hd`/`fhd`, custom keys), exposing `virtual:rsg-web/manifest` and automatically serving local app icons on `GET /query/icon/dev`.
+- Auto-discovers RSG `manifest` files (`title`, `subtitle`, `major_version`/`minor_version`/`build_version`, `ui_resolutions`, `mm_icon_focus_hd`/`fhd`, custom keys), exposing `virtual:rsg-web/manifest` (with strict TypeScript declarations at `@rsg-web/vite-plugin/env`) and automatically serving local app icons on `GET /query/icon/dev`.
 - Optional dev-server-only CORS proxy middleware (`corsProxy`) with `@rsg-web/vite-plugin/client` fetch helpers.
 - Optional localhost-only ECP-compatible HTTP control bridge (`ecp`, with optional dedicated `127.0.0.1`-only `port: 8060`) with `@rsg-web/vite-plugin/client` `attachEcpBridge` browser relay and strict `:8060` wire-format parity (`POST /keypress/:key`, `POST /keydown/:key`, `POST /keyup/:key`, `POST /launch/dev`, `POST /input`, `GET /query/device-info`, `GET /query/apps`, `GET /query/active-app`, `GET /query/icon/dev`, `GET /query/app-ui`, `GET /query/sgnodes/{all,roots,nodes}`, `GET /query/media-player`, `GET /query/chanperf`, `GET /query/r2d2-bitmaps`, `GET /query/tv-channels`, `GET /query/tv-active-channel`, `GET /query/fwbeacons`, `GET /query/graphics-frame-rate`, `GET /query/registry/dev`, `404` empty body on unknown `/query/*` routes), plus hardware-compatible screenshot capture (`POST /plugin_inspect` + `GET /pkgs/dev.jpg`, `/__rsg_ecp/screenshot`) and opt-in `devExtensions: true` (`/query/scenegraph`, `/query/screenshot`, `POST /screenshot`, `Accept: application/json`).
 - Zero-config local preview CLI (`rsg-web preview [entry]`) with automatic `manifest` wiring, `tsconfig.json` `paths`/`baseUrl` alias resolution, deep-link/input plumbing, and stateful `import.meta.hot` HMR remounting.
@@ -31,6 +31,16 @@ export default defineConfig({
   ],
 });
 ```
+
+### TypeScript Types for `virtual:rsg-web/manifest`
+
+To type `import { appInfo, manifest, parsed } from "virtual:rsg-web/manifest"` in strict TypeScript projects, add the ambient reference to `src/env.d.ts`:
+
+```ts
+/// <reference types="@rsg-web/vite-plugin/env" />
+```
+
+Or include `"@rsg-web/vite-plugin/env"` in `compilerOptions.types` inside `tsconfig.json`.
 
 ### Browser ECP Relay
 

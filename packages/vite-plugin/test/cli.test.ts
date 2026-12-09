@@ -4,9 +4,11 @@ import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { runCli } from "../src/cli";
+import { isDirectCliExecution, runCli } from "../src/cli";
+import { rsgWebPlugin } from "../src/index";
 import { parseRsgManifest } from "../src/manifest";
 import {
   createVirtualBootstrapCode,
@@ -16,6 +18,7 @@ import {
   formatCliHelp,
   parsePreviewCliArgs,
   startPreviewServer,
+  VIRTUAL_PREVIEW_ENTRY_ID,
   VIRTUAL_PREVIEW_ENTRY_URL,
 } from "../src/preview";
 
@@ -190,6 +193,90 @@ describe("@rsg-web/vite-plugin zero-config preview CLI", () => {
     expect(fullCode).toContain("applyHudStateToMountOptions");
     expect(fullCode).toContain("hot.accept(");
     expect(fullCode).toContain("hot.dispose(");
+  });
+
+  it("renders an actionable in-stage Error Overlay instead of returning null for invalid entries while keeping HMR cleanup", async () => {
+    const cwd = path.resolve("/workspace/demo");
+    const entryPath = path.join(cwd, "src", "broken.tsx");
+    const code = createVirtualBootstrapCode({ cwd, entryPath });
+
+    // Never silently returns null from mountEntry.
+    expect(code).not.toContain("return null;");
+    expect(code).toContain("): () => DevHudStateSnapshot | null {");
+    expect(code).toContain("errorOverlay: true");
+    expect(code).toContain('const ENTRY_DISPLAY_PATH = "src/broken.tsx";');
+    expect(code).toContain('err.name = "InvalidPreviewEntryError"');
+    expect(code).toContain('key !== "__esModule"');
+    expect(code).toContain("export default function App(...)");
+    expect(code).toContain("export function App(...)");
+    expect(code).toContain("rsg-web preview --entry src/App.tsx");
+    expect(code).toContain("throw createInvalidEntryError(mod);");
+    // HMR recovery disposes the active Error Overlay mount and remounts the fixed entry.
+    expect(code).toContain("const savedHudState = cleanupCurrent?.() ?? null;");
+    expect(code).toContain("cleanupCurrent = mountEntry(nextMod, savedHudState);");
+
+    // Verify universal Solid JSX transform compiles the generated bootstrap cleanly and hoists shims first.
+    const plugin = rsgWebPlugin();
+    const transform = plugin.transform as (
+      source: string,
+      id: string
+    ) => Promise<{ code: string; map: unknown } | null>;
+    const transformed = await transform(code, VIRTUAL_PREVIEW_ENTRY_ID);
+    expect(transformed?.code).toBeTruthy();
+    const shimsIdx = transformed!.code.indexOf("@rsg-web/core/shims");
+    const solidIdx = transformed!.code.indexOf("@roku-sdk/solid");
+    expect(shimsIdx).toBeGreaterThanOrEqual(0);
+    expect(solidIdx).toBeGreaterThan(shimsIdx);
+    expect(transformed!.code).toContain("InvalidPreviewEntryError");
+    expect(transformed!.code).toContain("src/broken.tsx");
+    expect(transformed!.code).not.toContain("solid-js/web");
+  });
+
+  it("detects direct CLI execution safely across direct paths, symlinks, Windows casing, and programmatic imports", () => {
+    const dir = createTempDir();
+    const realCliPath = path.join(dir, "dist", "cli.js");
+    fs.mkdirSync(path.dirname(realCliPath), { recursive: true });
+    fs.writeFileSync(realCliPath, "#!/usr/bin/env node\n");
+    const moduleUrl = pathToFileURL(realCliPath).href;
+
+    // Direct execution matches exact file path.
+    expect(isDirectCliExecution(realCliPath, moduleUrl)).toBe(true);
+
+    // Undefined or empty argv1 never triggers execution.
+    expect(isDirectCliExecution(undefined, moduleUrl)).toBe(false);
+    expect(isDirectCliExecution("", moduleUrl)).toBe(false);
+    expect(isDirectCliExecution("   ", moduleUrl)).toBe(false);
+
+    // Programmatic import (e.g. vitest runner or unrelated script ending with cli.js / rsg-web) returns false.
+    expect(isDirectCliExecution(path.join(dir, "vitest.mjs"), moduleUrl)).toBe(false);
+    expect(isDirectCliExecution(path.join(dir, "other", "cli.js"), moduleUrl)).toBe(false);
+    expect(isDirectCliExecution(path.join(dir, "bin", "rsg-web"), moduleUrl)).toBe(false);
+
+    // Symlinked bin shim (`node_modules/.bin/rsg-web` -> `dist/cli.js`) resolves via realpathSync.
+    const symlinkBin = path.join(dir, "node_modules", ".bin", "rsg-web");
+    const mockedRealpath = (p: string) =>
+      path.normalize(p) === path.normalize(symlinkBin) ? realCliPath : fs.realpathSync(p);
+    expect(
+      isDirectCliExecution(symlinkBin, moduleUrl, { realpathSync: mockedRealpath })
+    ).toBe(true);
+
+    // Windows .cmd / .ps1 shims invoke dist/cli.js with potentially different path casing.
+    const mixedCasePath = realCliPath.toUpperCase();
+    expect(
+      isDirectCliExecution(mixedCasePath, moduleUrl, {
+        platform: "win32",
+        realpathSync: (p) => p,
+      })
+    ).toBe(true);
+    expect(
+      isDirectCliExecution(mixedCasePath, moduleUrl, {
+        platform: "linux",
+        realpathSync: (p) => p,
+      })
+    ).toBe(false);
+
+    // Invalid moduleUrl returns false cleanly without throwing.
+    expect(isDirectCliExecution(realCliPath, "file://[invalid")).toBe(false);
   });
 
   it("exits cleanly on --help via runCli", async () => {

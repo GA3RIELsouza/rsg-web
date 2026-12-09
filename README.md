@@ -86,7 +86,7 @@ To update Playwright golden 1920×1080 snapshots after intentional visual change
 
 ## Roadmap
 
-See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–9 complete; Phases 10–13 covering packaging/entrypoint hardening, runtime diagnostics, TV ergonomics, and `rsg-web init` scaffolding next before `v0.1.0`).
+See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–10 complete; Phases 11–13 covering runtime diagnostics, TV ergonomics, and `rsg-web init` scaffolding next before `v0.1.0`).
 
 ## License
 
