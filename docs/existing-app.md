@@ -38,6 +38,7 @@ pnpm exec rsg-web preview [entry] \
   --pkg-root public \
   --resolution 1080p \
   --title "My RSG App" \
+  --css src/fonts.css \
   --cors-proxy \
   --ecp \
   --ecp-port 8060 \
@@ -52,10 +53,21 @@ pnpm exec rsg-web preview [entry] \
 | `--pkg-root <dir>` | `public/` (if present) or `cwd` | Base directory for `pkg:/` asset URIs |
 | `--resolution <720p\|1080p>` | Inferred from `manifest` `ui_resolutions`, else `1080p` | Initial TV stage resolution |
 | `--title <name>` | `manifest` `title` or filename | HTML `<title>` and `AppInfo.title` |
+| `--css <path>` | — | Inject custom stylesheet (e.g. `@font-face` or global CSS); repeatable |
 | `--cors-proxy` | `false` | Enables `/__rsg_proxy` middleware and installs `installCorsProxyFetch()` |
 | `--ecp` | `false` | Enables localhost-only ECP HTTP control bridge + browser relay |
 | `--ecp-port <number>` | — | Exposes ECP on a dedicated `127.0.0.1`-only port (e.g. `8060`; implies `--ecp`) |
 | `--open` | `false` | Opens the preview in your default browser |
+
+### Injecting Custom Stylesheets (`--css`) in `rsg-web preview`
+
+To load custom `@font-face` declarations or global preview CSS without creating a full custom `vite.config.ts`, pass one or more `--css <path>` flags:
+
+```bash
+pnpm exec rsg-web preview --css src/fonts.css --css styles/preview-overrides.css
+```
+
+Each stylesheet is validated upfront (failing fast if missing), allowed via Vite's `server.fs.allow` even if stored outside the project root, and imported through Vite's CSS module pipeline so relative `url(...)` assets and live CSS HMR work automatically.
 
 The virtual preview bootstrap automatically passes these reactive props to your root component:
 
@@ -67,9 +79,32 @@ The virtual preview bootstrap automatically passes these reactive props to your 
 
 ---
 
-## 3. Option B — Custom `vite.config.ts` & Browser Entry
+## 3. Option B — Scaffold a Custom Setup (`rsg-web init`) or Configure Manually
 
-For apps that need custom fonts, custom runtime singleton overrides, scene switching, or custom Vite aliases, create a dedicated Vite config and HTML/TSX preview entry.
+When your app needs custom Vite plugins, Vitest unit tests, Playwright visual snapshots, custom runtime singleton overrides, or scene switching, scaffold a clean custom setup in one command with `rsg-web init`:
+
+```bash
+# Preview planned files without writing to disk:
+pnpm exec rsg-web init --dry-run
+
+# Create vite.config.ts, vitest.config.ts, preview.html, src/preview.tsx, and src/rsg-web-env.d.ts:
+pnpm exec rsg-web init
+
+# Also scaffold playwright.config.ts and tests/visual/stage.spec.ts:
+pnpm exec rsg-web init --playwright
+```
+
+| Flag | Purpose |
+| --- | --- |
+| `-e, --entry <path>` | Root component entry file (auto-discovers existing entry or falls back to `src/App.tsx`) |
+| `--pkg-root <dir>` | Base directory for `pkg:/` assets (defaults to `public/` if present, else `.`) |
+| `--playwright` | Also scaffolds `playwright.config.ts` (1920×1080) and `tests/visual/stage.spec.ts` |
+| `--dry-run` | Prints planned `create` / `skip` / `overwrite` actions without modifying any files |
+| `--force` | Overwrites existing files instead of skipping them |
+
+`rsg-web init` is non-destructive by default (skipping any files that already exist) and automatically wires `@rsg-web/core/shims` first, `mountRsgAppWithHmr`, `virtual:rsg-web/manifest` (with strict TypeScript types via `src/rsg-web-env.d.ts`), keyboard focus bridging, and HUD deep-link/input hooks.
+
+You can also customize or author these files manually as shown below.
 
 ### `vite.config.ts`
 

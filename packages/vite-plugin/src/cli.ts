@@ -5,12 +5,65 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  formatInitCliHelp,
+  formatScaffoldSummary,
+  parseInitCliArgs,
+  scaffoldRsgProject,
+} from "./init.js";
+import {
   formatCliHelp,
   parsePreviewCliArgs,
   startPreviewServer,
 } from "./preview.js";
 
-export async function runCli(argv = process.argv.slice(2)): Promise<number> {
+export interface RunCliOptions {
+  cwd?: string;
+}
+
+export async function runCli(
+  argv = process.argv.slice(2),
+  options: RunCliOptions = {}
+): Promise<number> {
+  const cwd = options.cwd ? path.resolve(options.cwd) : process.cwd();
+
+  if (argv[0] === "init") {
+    let parsedInit;
+    try {
+      parsedInit = parseInitCliArgs(argv);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`[rsg-web] ${message}`);
+      return 1;
+    }
+
+    if (parsedInit.help) {
+      console.log(formatInitCliHelp());
+      return 0;
+    }
+
+    try {
+      const scaffolded = scaffoldRsgProject({
+        cwd,
+        entry: parsedInit.entry,
+        pkgRoot: parsedInit.pkgRoot,
+        playwright: parsedInit.playwright,
+        dryRun: parsedInit.dryRun,
+        force: parsedInit.force,
+      });
+      console.log(
+        formatScaffoldSummary(scaffolded, {
+          dryRun: parsedInit.dryRun,
+          playwright: parsedInit.playwright,
+        })
+      );
+      return 0;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`[rsg-web] Failed to scaffold project: ${message}`);
+      return 1;
+    }
+  }
+
   let parsed;
   try {
     parsed = parsePreviewCliArgs(argv);
@@ -27,13 +80,14 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
 
   try {
     const started = await startPreviewServer({
-      cwd: process.cwd(),
+      cwd,
       entry: parsed.entry,
       port: parsed.port,
       host: parsed.host,
       pkgRoot: parsed.pkgRoot,
       resolution: parsed.resolution,
       title: parsed.title,
+      css: parsed.css,
       ecp: parsed.ecp,
       ecpPort: parsed.ecpPort,
       corsProxy: parsed.corsProxy,
@@ -46,6 +100,9 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
     console.log(`[rsg-web] Resolution: ${started.resolution}`);
     if (started.manifestPath) {
       console.log(`[rsg-web] Manifest:   ${started.manifestPath}`);
+    }
+    if (started.cssPaths && started.cssPaths.length > 0) {
+      console.log(`[rsg-web] Stylesheets: ${started.cssPaths.join(", ")}`);
     }
     if (started.ecpUrl) {
       console.log(`[rsg-web] ECP server: ${started.ecpUrl} (localhost-only)`);

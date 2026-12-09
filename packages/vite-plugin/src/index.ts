@@ -77,6 +77,17 @@ export {
   type RsgEcpOptions,
 } from "./ecp.js";
 export {
+  formatInitCliHelp,
+  formatScaffoldSummary,
+  parseInitCliArgs,
+  scaffoldRsgProject,
+  type ParsedInitCliArgs,
+  type ScaffoldedFileResult,
+  type ScaffoldFileStatus,
+  type ScaffoldRsgProjectOptions,
+  type ScaffoldRsgProjectResult,
+} from "./init.js";
+export {
   discoverRsgManifest,
   inferIconContentType,
   parseRsgManifest,
@@ -95,6 +106,7 @@ export {
   discoverPreviewEntry,
   formatCliHelp,
   parsePreviewCliArgs,
+  resolvePreviewCssPaths,
   startPreviewServer,
   VIRTUAL_PREVIEW_ENTRY_ID,
   VIRTUAL_PREVIEW_ENTRY_URL,

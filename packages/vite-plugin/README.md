@@ -12,7 +12,8 @@ Vite plugin for compiling **RSG 2.0 SolidJS TypeScript applications** (`@roku-sd
 - Auto-discovers RSG `manifest` files (`title`, `subtitle`, `major_version`/`minor_version`/`build_version`, `ui_resolutions`, `mm_icon_focus_hd`/`fhd`, custom keys), exposing `virtual:rsg-web/manifest` (with strict TypeScript declarations at `@rsg-web/vite-plugin/env`) and automatically serving local app icons on `GET /query/icon/dev`.
 - Optional dev-server-only CORS proxy middleware (`corsProxy`) with `@rsg-web/vite-plugin/client` fetch helpers.
 - Optional localhost-only ECP-compatible HTTP control bridge (`ecp`, with optional dedicated `127.0.0.1`-only `port: 8060`) with `@rsg-web/vite-plugin/client` `attachEcpBridge` browser relay and strict `:8060` wire-format parity (`POST /keypress/:key`, `POST /keydown/:key`, `POST /keyup/:key`, `POST /launch/dev`, `POST /input`, `GET /query/device-info`, `GET /query/apps`, `GET /query/active-app`, `GET /query/icon/dev`, `GET /query/app-ui`, `GET /query/sgnodes/{all,roots,nodes}`, `GET /query/media-player`, `GET /query/chanperf`, `GET /query/r2d2-bitmaps`, `GET /query/tv-channels`, `GET /query/tv-active-channel`, `GET /query/fwbeacons`, `GET /query/graphics-frame-rate`, `GET /query/registry/dev`, `404` empty body on unknown `/query/*` routes), plus hardware-compatible screenshot capture (`POST /plugin_inspect` + `GET /pkgs/dev.jpg`, `/__rsg_ecp/screenshot`) and opt-in `devExtensions: true` (`/query/scenegraph`, `/query/screenshot`, `POST /screenshot`, `Accept: application/json`).
-- Zero-config local preview CLI (`rsg-web preview [entry]`) with automatic `manifest` wiring, `tsconfig.json` `paths`/`baseUrl` alias resolution, deep-link/input plumbing, and stateful `import.meta.hot` HMR remounting.
+- Zero-config local preview CLI (`rsg-web preview [entry]`) with repeatable `--css <path>` custom stylesheet injection, automatic `manifest` wiring, `tsconfig.json` `paths`/`baseUrl` alias resolution, deep-link/input plumbing, and stateful `import.meta.hot` HMR remounting.
+- Consumer scaffolding CLI (`rsg-web init [--playwright] [--dry-run] [--force]`) generating `vite.config.ts`, `vitest.config.ts`, `preview.html`, `src/preview.tsx`, `src/rsg-web-env.d.ts`, and optional Playwright 1920×1080 visual regression config/spec without overwriting existing files unless `--force` is passed.
 
 ## Usage
 
@@ -75,10 +76,22 @@ By default, `ecp: true` runs in **strict ECP `:8060` parity mode**:
 pnpm exec rsg-web preview [entry] \
   [--port 5173] [--host localhost] [--pkg-root public] \
   [--resolution 720p|1080p] [--title "My App"] \
+  [--css src/fonts.css] \
   [--ecp] [--ecp-port 8060] [--cors-proxy] [--open]
 ```
 
-Auto-discovers `src/index.tsx`, `src/App.tsx`, or `src/main.tsx`, `public/` for `pkg:/` assets, `manifest` metadata (`AppInfo`, `ui_resolutions`, and `/query/icon/dev`), and `tsconfig.json` `paths`/`baseUrl` aliases, then mounts the component with `@rsg-web/core` (`hud: true`, Error Overlay, stateful HMR remounting, keyboard focus bridge, and deep-link/input params).
+Auto-discovers `src/index.tsx`, `src/App.tsx`, or `src/main.tsx`, `public/` for `pkg:/` assets, `manifest` metadata (`AppInfo`, `ui_resolutions`, and `/query/icon/dev`), and `tsconfig.json` `paths`/`baseUrl` aliases, then mounts the component with `@rsg-web/core` (`hud: true`, Error Overlay, stateful HMR remounting, keyboard focus bridge, and deep-link/input params). Pass repeatable `--css <path>` flags to inject custom `@font-face` or global stylesheets directly through Vite's CSS/HMR pipeline.
+
+### Consumer Scaffolding CLI (`rsg-web init`)
+
+Graduate from zero-config `rsg-web preview` to a full custom Vite + Vitest (+ optional Playwright) workflow in one command:
+
+```bash
+pnpm exec rsg-web init [--entry src/App.tsx] [--pkg-root public] [--playwright] [--dry-run] [--force]
+```
+
+- Scaffolds `vite.config.ts`, `vitest.config.ts`, `preview.html`, `src/preview.tsx`, and `src/rsg-web-env.d.ts` (plus `playwright.config.ts` and `tests/visual/stage.spec.ts` when `--playwright` is passed).
+- Non-destructive by default: existing files are skipped with a summary notice unless `--force` is specified; use `--dry-run` to preview planned actions without writing files.
 
 ## License
 

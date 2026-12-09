@@ -26,7 +26,7 @@ flowchart LR
 | Package | Purpose |
 | --- | --- |
 | [`packages/core`](./packages/core) (`@rsg-web/core`) | Browser DOM renderer implementing `TreeManipulationApi`, transaction/interner/StructuredData plumbing, scaled 1920×1080 / 1280×720 TV stage, `@roku-sdk/text-layout`-aligned text wrapping/ellipsization, `LayoutGroup` / `MaskGroup` / `BoundingTracker` / animation & tween runtimes, input-safe keyboard focus bridge (`ignoreEditableTargets`, `KeyboardEvent.repeat` handling, `onKeyAttempt`), clean-room stage PNG/SVG screenshot capture (`captureStageScreenshot`, `downloadStageScreenshot`), in-stage Error Overlay (`ErrorBoundary` + Retry/Reload), structured runtime diagnostics collector (unimplemented SceneGraph tags, failed `<Poster>`/`<Font>` loads, unsupported runtime singletons), tabbed collapsible Dev HUD / Debugging Suite (`attachDevHud` with Inspector tree search/`runtimeFields`/quick actions, Focus & Input Debugger, Registry Inspector, Diagnostics tab with live warning badges and click-to-inspect navigation, press-and-hold D-pad virtual remote, collapsible Deep-Link & Input tester, toggleable 90%/93% TV Safe-Area Guides, one-click Save PNG, shortcut cheat sheet, click-to-inspect node picker, `720p`/`1080p` resolution switcher, commit counter, and HMR state preservation), runtime singleton shims (`Registry`, `DeviceInfo`, `AppInfo`, `Input`, `LaunchConfig`, `SignalBeacon`, `AppManager`, `ChannelStore`), and Vitest consumer testing utilities (`@rsg-web/core/testing`). |
-| [`packages/vite-plugin`](./packages/vite-plugin) (`@rsg-web/vite-plugin`) | Vite plugin compiling universal SolidJS JSX (`moduleName: "@roku-sdk/solid"`), transforming raw TSX in `@roku-sdk/*`, hoisting `@rsg-web/core/shims`, auto-parsing RSG `manifest` (`virtual:rsg-web/manifest` + icon serving), stubbing `.xml`/`.brs` imports, mapping `pkg:/` assets, defining `__DEV__` / `__SIGNAL__`, providing an opt-in dev-server CORS proxy (`corsProxy`), an opt-in localhost-only ECP-compatible HTTP control bridge (`ecp` with optional dedicated `127.0.0.1` port + `attachEcpBridge`), and the zero-config `rsg-web preview` CLI (with `tsconfig.json` path aliases, deep-link/input plumbing, and stateful HMR). |
+| [`packages/vite-plugin`](./packages/vite-plugin) (`@rsg-web/vite-plugin`) | Vite plugin compiling universal SolidJS JSX (`moduleName: "@roku-sdk/solid"`), transforming raw TSX in `@roku-sdk/*`, hoisting `@rsg-web/core/shims`, auto-parsing RSG `manifest` (`virtual:rsg-web/manifest` + icon serving), stubbing `.xml`/`.brs` imports, mapping `pkg:/` assets, defining `__DEV__` / `__SIGNAL__`, providing an opt-in dev-server CORS proxy (`corsProxy`), an opt-in localhost-only ECP-compatible HTTP control bridge (`ecp` with optional dedicated `127.0.0.1` port + `attachEcpBridge`), the zero-config `rsg-web preview` CLI (with `--css` custom stylesheet injection, `tsconfig.json` path aliases, deep-link/input plumbing, and stateful HMR), and the `rsg-web init` project scaffolding CLI (`vite.config.ts`, `vitest.config.ts`, `preview.html`, `src/preview.tsx`, `src/rsg-web-env.d.ts`, and optional `--playwright` visual regression setup). |
 | [`examples/hello-rsg`](./examples/hello-rsg) | Minimal runnable RSG 2.0 SolidJS app using real `@roku-sdk/solid`, `@roku-sdk/components`, and `@roku-sdk/navigation`, plus `?scene=showcase`, `?scene=dialog`, `?scene=grid`, and `?scene=slideshow` visual verification routes with bundled SIL OFL Inter font metrics. |
 
 ## Quickstart
@@ -49,7 +49,10 @@ Open `http://localhost:5173` (or `/?scene=showcase`, `/?scene=dialog`, `/?scene=
 In any existing RSG 2.0 repository with `@rsg-web/core` and `@rsg-web/vite-plugin` installed, launch a browser preview with no `vite.config.ts` required:
 
 ```bash
-pnpm exec rsg-web preview --ecp-port 8060
+pnpm exec rsg-web preview --css src/fonts.css --ecp-port 8060
+
+# Or scaffold a custom Vite + Vitest (+ optional Playwright) setup safely:
+pnpm exec rsg-web init --playwright
 ```
 
 `rsg-web preview` automatically reads your project's `manifest` (`AppInfo`, `getManifestValue`, default `720p`/`1080p` stage resolution, and `/query/icon/dev`), resolves `tsconfig.json` `paths` / `baseUrl` aliases, enables stateful HMR preserving Dev HUD state, and renders an in-stage Error Overlay on crashes. When `--ecp` / `--ecp-port 8060` (or `rsgWebPlugin({ ecp: { port: 8060 } })`) is enabled on localhost, standard ECP `curl`/automation calls work against the active preview tab with strict wire-format parity (`text/xml; charset="utf-8"`, empty bodies on `POST`/errors, and `404` on unknown `/query/*` routes):
@@ -72,7 +75,7 @@ To update Playwright golden 1920×1080 snapshots after intentional visual change
 
 ## Documentation
 
-- [**Onboarding an Existing RSG 2.0 Repository**](./docs/existing-app.md) — zero-config `rsg-web preview`, custom `vite.config.ts`, `manifest` parsing, `pkg:/` assets, `tsconfig` path aliases, custom fonts, CORS proxy for live APIs, runtime singleton overrides, stateful HMR, and Dev HUD tips.
+- [**Onboarding an Existing RSG 2.0 Repository**](./docs/existing-app.md) — zero-config `rsg-web preview` (including `--css`), `rsg-web init` scaffolding, custom `vite.config.ts`, `manifest` parsing, `pkg:/` assets, `tsconfig` path aliases, custom fonts, CORS proxy for live APIs, runtime singleton overrides, stateful HMR, and Dev HUD tips.
 - [**Automated Unit & Visual Regression Testing**](./docs/testing.md) — Vitest + `happy-dom` setup, `@rsg-web/core/testing` (`renderRsg`, `pressRemoteKey`, `findByRsgId`, `findByRsgText`, `waitForTransaction`, `cleanupRsg`), and Playwright 1920×1080 golden snapshots.
 - [**Localhost ECP Control Bridge & Automation**](./docs/ecp.md) — opt-in `127.0.0.1`-only ECP HTTP bridge, endpoint & XML schema reference, deep-linking / `Input` plumbing, and screenshot capture workflows.
 
@@ -86,7 +89,7 @@ To update Playwright golden 1920×1080 snapshots after intentional visual change
 
 ## Roadmap
 
-See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–12 complete; Phase 13 covering `rsg-web init` scaffolding and custom preview CSS next before `v0.1.0`).
+See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–13 complete; `v0.1.0` public release next).
 
 ## License
 

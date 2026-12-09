@@ -110,7 +110,9 @@ describe("@rsg-web/vite-plugin zero-config preview CLI", () => {
     const helpText = formatCliHelp();
     expect(helpText).toContain("--resolution <720p|1080p>");
     expect(helpText).toContain("--title <name>");
+    expect(helpText).toContain("--css <path>");
     expect(helpText).toContain("--ecp-port <number>");
+    expect(helpText).toContain("rsg-web init [options]");
 
     expect(parsePreviewCliArgs(["--help"]).help).toBe(true);
     expect(() => parsePreviewCliArgs(["preview", "--port", "not-a-number"])).toThrow(/Invalid --port/);

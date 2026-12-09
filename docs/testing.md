@@ -9,6 +9,8 @@
 
 ## 1. Vitest + `happy-dom` Setup
 
+> **Quickstart:** Run `pnpm exec rsg-web init` (or `pnpm exec rsg-web init --playwright` to also generate `playwright.config.ts` and a starter `tests/visual/stage.spec.ts`) to scaffold `vitest.config.ts` and the preview entry automatically with non-destructive conflict checks (`--dry-run` / `--force`).
+
 Install Vitest and `happy-dom` in your RSG 2.0 repository:
 
 ```bash
@@ -145,6 +147,8 @@ Always prefer `await waitForTransaction(view)` (or `await pressRemoteKey(view, k
 ---
 
 ## 3. Playwright 1920×1080 Visual Regression Setup
+
+> **Tip:** `pnpm exec rsg-web init --playwright` scaffolds both `playwright.config.ts` and a starter `tests/visual/stage.spec.ts` automatically.
 
 For pixel-level layout, border, gradient, text wrapping, mask, and dialog verification, run Playwright against your Vite preview server on a fixed `1920×1080` viewport.
 

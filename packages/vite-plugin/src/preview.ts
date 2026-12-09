@@ -34,6 +34,7 @@ export interface ParsedPreviewCliArgs {
   pkgRoot?: string;
   resolution?: ManifestResolution;
   title?: string;
+  css?: string[];
   ecp: boolean;
   ecpPort?: number;
   corsProxy: boolean;
@@ -50,6 +51,7 @@ export interface RsgPreviewServerOptions {
   manifestPath?: string | false;
   resolution?: ManifestResolution;
   title?: string;
+  css?: string | string[];
   ecp?: boolean | RsgEcpOptions;
   ecpPort?: number;
   corsProxy?: boolean;
@@ -69,12 +71,14 @@ export interface StartedPreviewServer {
   manifestPath?: string;
   entryPath: string;
   pkgRoot: string;
+  cssPaths?: string[];
   close: () => Promise<void>;
 }
 
 export interface VirtualBootstrapCodeOptions {
   cwd: string;
   entryPath: string;
+  cssPaths?: string[];
   ecp?: boolean;
   corsProxy?: boolean;
   resolution?: ManifestResolution;
@@ -84,23 +88,32 @@ export interface VirtualBootstrapCodeOptions {
 
 export function formatCliHelp(): string {
   return [
-    "rsg-web — local browser preview CLI for RSG 2.0 SolidJS applications",
+    "rsg-web — local browser preview & scaffolding CLI for RSG 2.0 SolidJS applications",
     "",
     "Usage:",
     "  rsg-web preview [entry] [options]",
+    "  rsg-web init [options]",
     "",
-    "Options:",
+    "Preview options:",
     "  -e, --entry <path>            Entry component file (auto-discovers src/index.tsx, src/App.tsx, src/main.tsx)",
     "  -p, --port <number>           Dev server port (default: 5173)",
     "      --host [host]             Host to bind (default: localhost)",
     "      --pkg-root <dir>          Base directory for pkg:/ assets (default: public/ or cwd)",
     "      --resolution <720p|1080p> Stage resolution (default: inferred from manifest ui_resolutions or 1080p)",
     "      --title <name>            Override HTML <title> and AppInfo.title",
+    "      --css <path>              Inject custom stylesheet (e.g. @font-face); repeatable",
     "      --ecp                     Enable localhost-only ECP-compatible HTTP control bridge + browser relay",
     "      --ecp-port <number>       Expose ECP bridge on a dedicated 127.0.0.1-only port (e.g. 8060; implies --ecp)",
     "      --cors-proxy              Enable dev-server CORS proxy middleware + browser fetch helper",
     "      --open                    Open preview automatically in default browser",
     "  -h, --help                    Show this help message",
+    "",
+    "Init options (run `rsg-web init --help` for details):",
+    "  -e, --entry <path>            Root component entry file (auto-discovers or defaults to src/App.tsx)",
+    "      --pkg-root <dir>          Base directory for pkg:/ assets (default: public/ if present)",
+    "      --playwright              Also scaffold playwright.config.ts and tests/visual/stage.spec.ts",
+    "      --dry-run                 Print planned file actions without writing to disk",
+    "      --force                   Overwrite existing files instead of skipping them",
     "",
   ].join("\n");
 }
@@ -197,6 +210,22 @@ export function parsePreviewCliArgs(argv: string[]): ParsedPreviewCliArgs {
         throw new Error("Missing value for --title.");
       }
       result.title = value;
+      continue;
+    }
+    if (arg === "--css") {
+      const next = argv[++index];
+      if (!next || next.trim().length === 0) {
+        throw new Error("Missing value for --css.");
+      }
+      (result.css ??= []).push(next);
+      continue;
+    }
+    if (arg.startsWith("--css=")) {
+      const value = arg.slice("--css=".length);
+      if (!value || value.trim().length === 0) {
+        throw new Error("Missing value for --css.");
+      }
+      (result.css ??= []).push(value);
       continue;
     }
     if (arg === "--cors-proxy") {
@@ -304,6 +333,33 @@ export function discoverPkgRoot(cwd: string, explicitPkgRoot?: string): string {
   return baseDir;
 }
 
+export function resolvePreviewCssPaths(cwd: string, css?: string | string[]): string[] {
+  if (!css) {
+    return [];
+  }
+  const rawEntries = Array.isArray(css) ? css : [css];
+  const baseDir = path.resolve(cwd);
+  const seen = new Set<string>();
+  const resolvedPaths: string[] = [];
+
+  for (const rawEntry of rawEntries) {
+    const trimmed = rawEntry.trim();
+    if (!trimmed) {
+      throw new Error("Invalid --css value: expected a non-empty file path.");
+    }
+    const resolved = path.resolve(baseDir, trimmed);
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+      throw new Error(`Preview stylesheet file not found: ${resolved}`);
+    }
+    if (!seen.has(resolved)) {
+      seen.add(resolved);
+      resolvedPaths.push(resolved);
+    }
+  }
+
+  return resolvedPaths;
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -312,7 +368,14 @@ function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-export function createVirtualPreviewHtml(title = "rsg-web Preview"): string {
+export function createVirtualPreviewHtml(
+  title = "rsg-web Preview",
+  cssUrls: string[] = []
+): string {
+  const stylesheetLinks = cssUrls.map(
+    (href) => `    <link rel="stylesheet" href="${escapeHtml(href)}" />`
+  );
+
   return [
     "<!doctype html>",
     '<html lang="en">',
@@ -330,6 +393,7 @@ export function createVirtualPreviewHtml(title = "rsg-web Preview"): string {
     "        background: #0a0a0c;",
     "      }",
     "    </style>",
+    ...stylesheetLinks,
     "  </head>",
     "  <body>",
     '    <div id="app"></div>',
@@ -393,8 +457,13 @@ export function createVirtualBootstrapCode(options: VirtualBootstrapCodeOptions)
     "type DevHudStateSnapshot",
   ];
 
+  const cssImports = (options.cssPaths ?? []).map(
+    (cssPath) => `import ${JSON.stringify(toViteImportSpecifier(options.cwd, cssPath))};`
+  );
+
   const lines: string[] = [
     'import "@rsg-web/core/shims";',
+    ...(cssImports.length > 0 ? ["", ...cssImports] : []),
     "",
     'import type { RemoteKeyEvent } from "@roku-sdk/interfaces";',
     'import { createSignal } from "@roku-sdk/solid";',
@@ -612,6 +681,7 @@ export function createVirtualBootstrapCode(options: VirtualBootstrapCodeOptions)
 function createVirtualPreviewPlugin(options: {
   cwd: string;
   entryPath: string;
+  cssPaths: string[];
   ecp: boolean;
   corsProxy: boolean;
   resolution: ManifestResolution;
@@ -622,6 +692,7 @@ function createVirtualPreviewPlugin(options: {
   const bootstrapCode = createVirtualBootstrapCode({
     cwd: options.cwd,
     entryPath: options.entryPath,
+    cssPaths: options.cssPaths,
     ecp: options.ecp,
     corsProxy: options.corsProxy,
     resolution: options.resolution,
@@ -684,6 +755,7 @@ export async function startPreviewServer(
 ): Promise<StartedPreviewServer> {
   const cwd = path.resolve(options.cwd ?? process.cwd());
   const entryPath = discoverPreviewEntry(cwd, options.entry);
+  const cssPaths = resolvePreviewCssPaths(cwd, options.css);
   const pkgRoot = discoverPkgRoot(cwd, options.pkgRoot);
   const discoveredManifest = discoverRsgManifest(cwd, options.manifestPath);
   const manifest = discoveredManifest?.manifest ?? null;
@@ -730,13 +802,21 @@ export async function startPreviewServer(
       port,
       open: options.open ?? false,
       fs: {
-        allow: Array.from(new Set([searchForWorkspaceRoot(cwd), cwd, path.dirname(entryPath)])),
+        allow: Array.from(
+          new Set([
+            searchForWorkspaceRoot(cwd),
+            cwd,
+            path.dirname(entryPath),
+            ...cssPaths.map((cssPath) => path.dirname(cssPath)),
+          ])
+        ),
       },
     },
     plugins: [
       createVirtualPreviewPlugin({
         cwd,
         entryPath,
+        cssPaths,
         ecp: ecpEnabled,
         corsProxy,
         resolution,
@@ -772,6 +852,19 @@ export async function startPreviewServer(
     ...(manifest ? { manifest, manifestPath: discoveredManifest?.filePath } : {}),
     entryPath,
     pkgRoot,
+    ...(cssPaths.length > 0 ? { cssPaths } : {}),
     close: () => server.close(),
   };
 }
+
+export {
+  formatInitCliHelp,
+  formatScaffoldSummary,
+  parseInitCliArgs,
+  scaffoldRsgProject,
+  type ParsedInitCliArgs,
+  type ScaffoldedFileResult,
+  type ScaffoldFileStatus,
+  type ScaffoldRsgProjectOptions,
+  type ScaffoldRsgProjectResult,
+} from "./init.js";
