@@ -2,22 +2,58 @@ import {
   GraphicsPlatform,
   installRokuCompat,
   RuntimeInterfaces,
-  type AppBeaconName,
   type AppInfo,
+  type CecInfo,
   type DeviceInfo,
+  type HdmiAllmStatusEventRaw,
+  type HdmiStatusEventRaw,
   type Input,
   type InputParams,
   type LaunchConfig,
   type LaunchParams,
   type LoggerAPI,
   type LoggerRef,
+  type MemoryStatus,
   type Registry,
   type RegistrySection,
-  type SignalBeacon,
+  type StorageEvent,
+  type SuspendOrResumeReason,
   type UIResolutionRaw,
   type VoiceHandledStatus,
   type VoiceInputParams,
 } from "@roku-sdk/interfaces";
+
+import {
+  createFileSystemShim,
+  type VirtualFileSystemHandle,
+} from "./fileSystem";
+import { createFontMeasureApiShim } from "./fontMeasure";
+import {
+  createSpeechShims,
+  type SpeechLogEntry,
+  type SpeechLogListener,
+  type SpeechRuntimeHandle,
+  type SpeechShimOptions,
+} from "./speech";
+import {
+  createAppMemoryMonitorShim,
+  createCecShim,
+  createComponentLibraryFactoryShim,
+  createHdmiStatusShim,
+  createLifecycleShim,
+  createSignalBeaconRuntime,
+  type RuntimeAppMemoryMonitorHandle,
+  type RuntimeCecHandle,
+  type RuntimeComponentLibraryConfig,
+  type RuntimeHdmiStatusConfig,
+  type RuntimeHdmiStatusHandle,
+  type RuntimeLifecycleHandle,
+  type RuntimeLifecycleState,
+  type RuntimeMemoryProfile,
+  type SignalBeaconListener,
+  type SignalBeaconRecord,
+  type SignalBeaconRuntimeHandle,
+} from "./systemShims";
 
 export interface RuntimeDisplaySize {
   w: number;
@@ -68,6 +104,18 @@ export interface RuntimeShimOptions {
   launchParams?: LaunchParams;
   features?: Record<string, boolean>;
   registryPrefix?: string;
+  /** Initial `AppMemoryMonitor` device profile overrides. */
+  memoryProfile?: RuntimeMemoryProfile;
+  /** Initial `TextToSpeech` / `AudioGuide` shim options. */
+  speech?: SpeechShimOptions;
+  /** Initial files seeded into the virtual `FileSystem` (e.g. `{ "pkg:/data.json": "{}" }`). */
+  files?: Record<string, string | Uint8Array>;
+  /** Configurable component libraries available via `ComponentLibraryFactory.createLibrary()`. */
+  componentLibraries?: Record<string, RuntimeComponentLibraryConfig>;
+  /** Initial CEC active source status. */
+  cec?: CecInfo;
+  /** Initial HDMI / HDCP / TV power status configuration. */
+  hdmiStatus?: RuntimeHdmiStatusConfig;
   singletons?: Record<string, unknown>;
 }
 
@@ -79,6 +127,7 @@ export const LOG_LEVEL = {
   INFO: 2,
   WARN: 3,
   ERROR: 4,
+  FATAL: 5,
 } as const;
 
 export const UI_RESOLUTION_NAME = {
@@ -87,9 +136,10 @@ export const UI_RESOLUTION_NAME = {
   FHD: 2,
 } as const;
 
+// Verified on Roku OS 16.0.4: LOW=0, NORMAL=1, CRITICAL=2.
 export const MEMORY_LEVEL = {
-  NORMAL: 0,
-  LOW: 1,
+  LOW: 0,
+  NORMAL: 1,
   CRITICAL: 2,
 } as const;
 
@@ -276,13 +326,39 @@ function resolutionForVideoMode(videoMode: string | undefined): { width: number;
 }
 
 let uiResolutionChangeHandler: ((resolution: UIResolutionRaw) => void) | null = null;
+let screensaverExitedHandler: ((exitedScreensaver: boolean) => void) | null = null;
+let linkStatusHandler: ((linkStatus: boolean) => void) | null = null;
+let lowGeneralMemoryHandler: ((generalMemoryLevel: number) => void) | null = null;
+let internetStatusHandler: ((internetStatus: boolean) => void) | null = null;
+
+let currentLinkStatus = true;
+let currentInternetStatus = true;
+let currentGeneralMemoryLevel: number = MEMORY_LEVEL.NORMAL;
+
+const systemEventListeners = new Set<() => void>();
+
+function notifySystemEventListeners(): void {
+  for (const listener of systemEventListeners) {
+    try {
+      listener();
+    } catch {
+      // Keep system event observers isolated.
+    }
+  }
+}
+
+export interface RuntimeSystemEventState {
+  linkStatus: boolean;
+  internetStatus: boolean;
+  generalMemoryLevel: number;
+  lifecycleState: RuntimeLifecycleState;
+}
 
 function createDeviceInfoShim(overrides: Partial<DeviceInfo> = {}): RuntimeDeviceInfo {
-  const noop = () => {};
   const dims = resolutionForVideoMode(overrides.videoMode);
   const resMeta = resolveResolutionMeta(dims.width, dims.height);
 
-  return {
+  const info: RuntimeDeviceInfo = {
     apiVersion: 0,
     model: "RSG-WEB-FHD",
     modelDisplayName: "RSG Web Preview (1080p)",
@@ -311,13 +387,31 @@ function createDeviceInfoShim(overrides: Partial<DeviceInfo> = {}): RuntimeDevic
         : "00000000-0000-4000-8000-000000000000",
     setUIResolutionChangeHandler: (handler) => {
       uiResolutionChangeHandler = handler;
+      // Verified on Roku OS 16.0.4: fires synchronously with current resolution upon registration.
+      if (handler) {
+        handler({ ...info.uiResolution });
+      }
     },
-    setScreensaverExitedHandler: noop,
-    setLinkStatusHandler: noop,
-    setLowGeneralMemoryHandler: noop,
-    setInternetStatusHandler: noop,
+    setScreensaverExitedHandler: (handler) => {
+      screensaverExitedHandler = handler;
+    },
+    setLinkStatusHandler: (handler) => {
+      linkStatusHandler = handler;
+    },
+    setLowGeneralMemoryHandler: (handler) => {
+      lowGeneralMemoryHandler = handler;
+      // Verified on Roku OS 16.0.4: fires synchronously with current memory level upon registration.
+      if (handler) {
+        handler(currentGeneralMemoryLevel);
+      }
+    },
+    setInternetStatusHandler: (handler) => {
+      internetStatusHandler = handler;
+    },
     ...overrides,
   };
+
+  return info;
 }
 
 function createAppInfoShim(
@@ -385,14 +479,6 @@ function createLaunchConfigShim(): LaunchConfig {
   };
 }
 
-function createSignalBeaconShim(): SignalBeacon {
-  return {
-    signal: (beaconName: AppBeaconName) => {
-      console.debug(`[rsg-web:SignalBeacon] ${beaconName}`);
-    },
-  };
-}
-
 function createAppManagerShim(appInfo: AppInfo, startedAtMs: number): RuntimeAppManager {
   return {
     apiVersion: 1,
@@ -449,11 +535,30 @@ let shimsInstalled = false;
 let activeDeviceInfo: RuntimeDeviceInfo | null = null;
 let activeAppInfo: AppInfo | null = null;
 let activeRegistry: Registry | null = null;
+let activeLifecycle: RuntimeLifecycleHandle | null = null;
+let activeMemoryMonitor: RuntimeAppMemoryMonitorHandle | null = null;
+let activeSpeech: SpeechRuntimeHandle | null = null;
+let activeFileSystem: VirtualFileSystemHandle | null = null;
+let activeCec: RuntimeCecHandle | null = null;
+let activeHdmiStatus: RuntimeHdmiStatusHandle | null = null;
+let activeSignalBeacon: SignalBeaconRuntimeHandle | null = null;
+
+const globalBeaconSubscribers = new Set<SignalBeaconListener>();
+const globalSpeechSubscribers = new Set<SpeechLogListener>();
+const globalLifecycleSubscribers = new Set<(state: RuntimeLifecycleState) => void>();
 
 export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
   installRokuCompat();
 
   uiResolutionChangeHandler = null;
+  screensaverExitedHandler = null;
+  linkStatusHandler = null;
+  lowGeneralMemoryHandler = null;
+  internetStatusHandler = null;
+  currentLinkStatus = true;
+  currentInternetStatus = true;
+  currentGeneralMemoryLevel = MEMORY_LEVEL.NORMAL;
+
   inputEventHandler = null;
   voiceInputEventHandler = null;
   lastVoiceInputStatus = null;
@@ -470,7 +575,67 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
   const loggerApi = createLoggerApiShim();
   const input = createInputShim();
   const launchConfig = createLaunchConfigShim();
-  const signalBeacon = createSignalBeaconShim();
+  const signalBeaconHandle = createSignalBeaconRuntime();
+  activeSignalBeacon = signalBeaconHandle;
+  signalBeaconHandle.subscribe((record) => {
+    for (const listener of globalBeaconSubscribers) {
+      try {
+        listener(record);
+      } catch {
+        // Keep observers isolated.
+      }
+    }
+  });
+
+  const fontMeasureApi = createFontMeasureApiShim();
+  const lifecycleHandle = createLifecycleShim(() => activeDeviceInfo?.videoMode ?? "1080p");
+  activeLifecycle = lifecycleHandle;
+  lifecycleHandle.subscribe((state) => {
+    notifySystemEventListeners();
+    for (const listener of globalLifecycleSubscribers) {
+      try {
+        listener(state);
+      } catch {
+        // Keep observers isolated.
+      }
+    }
+  });
+
+  const memoryMonitorHandle = createAppMemoryMonitorShim(options.memoryProfile);
+  activeMemoryMonitor = memoryMonitorHandle;
+
+  const defaultTtsLanguage =
+    options.speech?.language ??
+    (deviceInfo.currentLocale ? deviceInfo.currentLocale.replace("_", "-") : "en-US");
+  const speechHandle = createSpeechShims({
+    ...options.speech,
+    language: defaultTtsLanguage,
+  });
+  activeSpeech = speechHandle;
+  speechHandle.subscribeSpeechLog((entry) => {
+    for (const listener of globalSpeechSubscribers) {
+      try {
+        listener(entry);
+      } catch {
+        // Keep observers isolated.
+      }
+    }
+  });
+
+  const fileSystemHandle = createFileSystemShim({
+    manifest: options.manifest,
+    files: options.files,
+  });
+  activeFileSystem = fileSystemHandle;
+
+  const componentLibraryFactory = createComponentLibraryFactoryShim(options.componentLibraries);
+
+  const cecHandle = createCecShim(options.cec);
+  activeCec = cecHandle;
+
+  const hdmiStatusHandle = createHdmiStatusShim(options.hdmiStatus);
+  activeHdmiStatus = hdmiStatusHandle;
+
   const appManager = createAppManagerShim(appInfo, startedAtMs);
   const channelStore = createChannelStoreShim();
 
@@ -481,7 +646,16 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
     [RuntimeInterfaces.AppInfo]: appInfo,
     [RuntimeInterfaces.Input]: input,
     [RuntimeInterfaces.LaunchConfig]: launchConfig,
-    [RuntimeInterfaces.SignalBeacon]: signalBeacon,
+    [RuntimeInterfaces.SignalBeacon]: signalBeaconHandle.api,
+    [RuntimeInterfaces.FontMeasureApi]: fontMeasureApi,
+    [RuntimeInterfaces.LifecycleAPI]: lifecycleHandle.api,
+    [RuntimeInterfaces.AppMemoryMonitor]: memoryMonitorHandle.api,
+    [RuntimeInterfaces.AudioGuide]: speechHandle.audioGuide,
+    [RuntimeInterfaces.TextToSpeech]: speechHandle.textToSpeech,
+    [RuntimeInterfaces.FileSystem]: fileSystemHandle.api,
+    [RuntimeInterfaces.ComponentLibraryFactory]: componentLibraryFactory,
+    [RuntimeInterfaces.CEC]: cecHandle.api,
+    [RuntimeInterfaces.HdmiStatus]: hdmiStatusHandle.api,
     AppManager: appManager,
     ChannelStore: channelStore,
     ...options.singletons,
@@ -516,6 +690,9 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
   rokuGlobal.LogLevel = LOG_LEVEL;
   rokuGlobal.UIResolutionName = UI_RESOLUTION_NAME;
   rokuGlobal.MemoryLevel = MEMORY_LEVEL;
+  // @roku-sdk/runtime resolves AudioGuide and TextToSpeech via host functions on globalThis.roku.
+  rokuGlobal.AudioGuideHostFunc = () => singletons[RuntimeInterfaces.AudioGuide];
+  rokuGlobal.TextToSpeechHostFunc = () => singletons[RuntimeInterfaces.TextToSpeech];
   rokuGlobal.perfetto = rokuGlobal.perfetto ?? {
     flowEvent: () => {},
     beginEvent: () => {},
@@ -532,8 +709,14 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
     },
   };
 
-  // @roku-sdk/solid's `development` entry reads HermesInternal for signal trace labels.
+  // Expose live beacon reader for decoupled bridge integrations (e.g. @rsg-web/vite-plugin ECP relay).
   const g = globalThis as unknown as Record<string, unknown>;
+  g.__rsgWebRuntimeBridge = {
+    getRecordedBeacons: () => activeSignalBeacon?.getRecords() ?? [],
+    clearRecordedBeacons: () => activeSignalBeacon?.clearRecords(),
+  };
+
+  // @roku-sdk/solid's `development` entry reads HermesInternal for signal trace labels.
   if (typeof g.HermesInternal === "undefined") {
     g.HermesInternal = {
       getCallStack: () => new Error().stack ?? "",
@@ -542,6 +725,7 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
   }
 
   shimsInstalled = true;
+  notifySystemEventListeners();
 }
 
 export function ensureRuntimeShims(): void {
@@ -643,3 +827,184 @@ export function dispatchRuntimeLaunchParams(params: LaunchParams): boolean {
   launchParamsHandler({ ...currentLaunchParams });
   return true;
 }
+
+// ─── DeviceInfo System Event Dispatchers ────────────────────────────────────
+
+export function dispatchRuntimeScreensaverExited(exitedScreensaver = true): boolean {
+  if (!screensaverExitedHandler) {
+    return false;
+  }
+  screensaverExitedHandler(exitedScreensaver);
+  return true;
+}
+
+export function dispatchRuntimeLinkStatus(linkStatus: boolean): boolean {
+  currentLinkStatus = Boolean(linkStatus);
+  notifySystemEventListeners();
+  if (!linkStatusHandler) {
+    return false;
+  }
+  linkStatusHandler(currentLinkStatus);
+  return true;
+}
+
+export function dispatchRuntimeInternetStatus(internetStatus: boolean): boolean {
+  currentInternetStatus = Boolean(internetStatus);
+  notifySystemEventListeners();
+  if (!internetStatusHandler) {
+    return false;
+  }
+  internetStatusHandler(currentInternetStatus);
+  return true;
+}
+
+export function dispatchRuntimeLowGeneralMemory(generalMemoryLevel: number): boolean {
+  currentGeneralMemoryLevel = generalMemoryLevel;
+  notifySystemEventListeners();
+  if (!lowGeneralMemoryHandler) {
+    return false;
+  }
+  lowGeneralMemoryHandler(currentGeneralMemoryLevel);
+  return true;
+}
+
+export function getRuntimeSystemEventState(): RuntimeSystemEventState {
+  return {
+    linkStatus: currentLinkStatus,
+    internetStatus: currentInternetStatus,
+    generalMemoryLevel: currentGeneralMemoryLevel,
+    lifecycleState: activeLifecycle?.getState() ?? "active",
+  };
+}
+
+export function subscribeRuntimeSystemEvents(listener: () => void): () => void {
+  systemEventListeners.add(listener);
+  return () => {
+    systemEventListeners.delete(listener);
+  };
+}
+
+// ─── Lifecycle Helpers ──────────────────────────────────────────────────────
+
+export function getRuntimeLifecycleState(): RuntimeLifecycleState {
+  return activeLifecycle?.getState() ?? "active";
+}
+
+export function dispatchRuntimeSuspend(reason: SuspendOrResumeReason = "home"): boolean {
+  ensureRuntimeShims();
+  return activeLifecycle?.dispatchSuspend(reason) ?? false;
+}
+
+export function dispatchRuntimeResume(
+  reason?: SuspendOrResumeReason,
+  extraLaunchParams?: Record<string, string>
+): boolean {
+  ensureRuntimeShims();
+  return activeLifecycle?.dispatchResume(reason, extraLaunchParams) ?? false;
+}
+
+export function subscribeRuntimeLifecycle(
+  listener: (state: RuntimeLifecycleState) => void
+): () => void {
+  globalLifecycleSubscribers.add(listener);
+  return () => {
+    globalLifecycleSubscribers.delete(listener);
+  };
+}
+
+// ─── AppMemoryMonitor Helpers ───────────────────────────────────────────────
+
+export function updateRuntimeMemoryProfile(profile: RuntimeMemoryProfile): void {
+  ensureRuntimeShims();
+  activeMemoryMonitor?.updateProfile(profile);
+}
+
+export function dispatchRuntimeMemoryWarning(status: MemoryStatus): boolean {
+  ensureRuntimeShims();
+  return activeMemoryMonitor?.dispatchWarning(status) ?? false;
+}
+
+// ─── Speech (AudioGuide & TextToSpeech) Helpers ─────────────────────────────
+
+export function getSpeechLog(): SpeechLogEntry[] {
+  return activeSpeech?.getSpeechLog() ?? [];
+}
+
+export function clearSpeechLog(): void {
+  activeSpeech?.clearSpeechLog();
+}
+
+export function subscribeSpeechLog(listener: SpeechLogListener): () => void {
+  globalSpeechSubscribers.add(listener);
+  return () => {
+    globalSpeechSubscribers.delete(listener);
+  };
+}
+
+export function setRuntimeTtsEnabled(enabled: boolean): void {
+  ensureRuntimeShims();
+  activeSpeech?.setTtsEnabled(enabled);
+}
+
+// ─── FileSystem Helpers ─────────────────────────────────────────────────────
+
+export function getRuntimeFileSystem(): VirtualFileSystemHandle | null {
+  return activeFileSystem;
+}
+
+export function dispatchRuntimeStorageDeviceChange(event: StorageEvent): boolean {
+  ensureRuntimeShims();
+  return activeFileSystem?.dispatchStorageDeviceChange(event) ?? false;
+}
+
+// ─── CEC & HdmiStatus Helpers ───────────────────────────────────────────────
+
+export function dispatchRuntimeCecStatus(info: CecInfo): boolean {
+  ensureRuntimeShims();
+  return activeCec?.dispatchStatus(info) ?? false;
+}
+
+export function updateRuntimeHdmiStatus(config: RuntimeHdmiStatusConfig): void {
+  ensureRuntimeShims();
+  activeHdmiStatus?.updateConfig(config);
+}
+
+export function dispatchRuntimeHdmiStatus(event: HdmiStatusEventRaw): boolean {
+  ensureRuntimeShims();
+  return activeHdmiStatus?.dispatchStatus(event) ?? false;
+}
+
+export function dispatchRuntimeHdmiAllmStatus(event: HdmiAllmStatusEventRaw): boolean {
+  ensureRuntimeShims();
+  return activeHdmiStatus?.dispatchAllmStatus(event) ?? false;
+}
+
+// ─── SignalBeacon Log Helpers ───────────────────────────────────────────────
+
+export function getRecordedBeacons(): SignalBeaconRecord[] {
+  return activeSignalBeacon?.getRecords() ?? [];
+}
+
+export function clearRecordedBeacons(): void {
+  activeSignalBeacon?.clearRecords();
+}
+
+export function subscribeSignalBeacons(listener: SignalBeaconListener): () => void {
+  globalBeaconSubscribers.add(listener);
+  return () => {
+    globalBeaconSubscribers.delete(listener);
+  };
+}
+
+export type {
+  RuntimeComponentLibraryConfig,
+  RuntimeHdmiStatusConfig,
+  RuntimeLifecycleState,
+  RuntimeMemoryProfile,
+  SignalBeaconListener,
+  SignalBeaconRecord,
+  SpeechLogEntry,
+  SpeechLogListener,
+  SpeechShimOptions,
+  VirtualFileSystemHandle,
+};

@@ -62,9 +62,9 @@ describe("Phase 11 — Runtime Diagnostics, Unknown-Node Warnings & Asset Visibi
     const unknownMounted = mountRsgApp(
       () => (
         <group id="unknown-root">
-          <rowList id="rails-1" translation={[40, 80]} />
-          <rowList id="rails-2" translation={[40, 380]} />
-          <overhang id={bannerId()} />
+          <customCarousel id="rails-1" translation={[40, 80]} />
+          <customCarousel id="rails-2" translation={[40, 380]} />
+          <customBanner id={bannerId()} />
         </group>
       ),
       { container }
@@ -73,9 +73,15 @@ describe("Phase 11 — Runtime Diagnostics, Unknown-Node Warnings & Asset Visibi
     await unknownMounted.awaitTransaction();
 
     // Fallback DOM nodes still render cleanly.
-    expect(container.querySelector('[data-rsg-node="rowList"][data-rsg-id="rails-1"]')).not.toBeNull();
-    expect(container.querySelector('[data-rsg-node="rowList"][data-rsg-id="rails-2"]')).not.toBeNull();
-    expect(container.querySelector('[data-rsg-node="overhang"][data-rsg-id="promo-1"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-rsg-node="customCarousel"][data-rsg-id="rails-1"]')
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-rsg-node="customCarousel"][data-rsg-id="rails-2"]')
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-rsg-node="customBanner"][data-rsg-id="promo-1"]')
+    ).not.toBeNull();
 
     // Console warnings stay quiet by default.
     expect(warnSpy).not.toHaveBeenCalled();
@@ -85,23 +91,23 @@ describe("Phase 11 — Runtime Diagnostics, Unknown-Node Warnings & Asset Visibi
     expect(unknownMounted.host.diagnostics.getUniqueCount()).toBe(2);
     expect(unknownMounted.host.diagnostics.getTotalCount()).toBe(3);
 
-    const rowListDiag = diags.find((d) => d.tag === "rowList");
-    expect(rowListDiag).toMatchObject({
-      id: "unknown-node:rowList",
+    const carouselDiag = diags.find((d) => d.tag === "customCarousel");
+    expect(carouselDiag).toMatchObject({
+      id: "unknown-node:customCarousel",
       category: "unknown-node",
       severity: "warning",
-      tag: "rowList",
+      tag: "customCarousel",
       nodeId: "rails-2",
       count: 2,
     });
-    expect(rowListDiag?.nodeRef).toBe(unknownMounted.host.findNodeById("rails-2")?.ref);
+    expect(carouselDiag?.nodeRef).toBe(unknownMounted.host.findNodeById("rails-2")?.ref);
 
-    const overhangDiag = diags.find((d) => d.tag === "overhang");
-    expect(overhangDiag).toMatchObject({
-      id: "unknown-node:overhang",
+    const bannerDiag = diags.find((d) => d.tag === "customBanner");
+    expect(bannerDiag).toMatchObject({
+      id: "unknown-node:customBanner",
       category: "unknown-node",
       severity: "warning",
-      tag: "overhang",
+      tag: "customBanner",
       nodeId: "promo-1",
       count: 1,
     });
@@ -110,7 +116,7 @@ describe("Phase 11 — Runtime Diagnostics, Unknown-Node Warnings & Asset Visibi
     setBannerId("promo-updated");
     await unknownMounted.awaitTransaction();
     expect(
-      unknownMounted.host.getDiagnostics().find((d) => d.tag === "overhang")?.nodeId
+      unknownMounted.host.getDiagnostics().find((d) => d.tag === "customBanner")?.nodeId
     ).toBe("promo-updated");
 
     unknownMounted.dispose();
@@ -337,7 +343,7 @@ describe("Phase 11 — Runtime Diagnostics, Unknown-Node Warnings & Asset Visibi
       () => (
         <group id="hud-diag-root">
           <poster id="broken-poster" uri="pkg:/images/404.png" width={300} height={180} />
-          <rowList id="unimpl-rowlist" translation={[40, 260]} />
+          <customCarousel id="unimpl-carousel" translation={[40, 260]} />
         </group>
       ),
       {

@@ -855,4 +855,74 @@ describe("@rsg-web/vite-plugin localhost ECP bridge", () => {
     expect(useEnabled).toHaveBeenCalledTimes(1);
     httpServer.emit("close");
   });
+
+  it("supports POST /fwbeacons/track, /fwbeacons/untrack, and live GET /query/fwbeacons XML & JSON", async () => {
+    const middleware = createEcpMiddleware({ devExtensions: true });
+    const { host, stage } = createSampleHostAndStage();
+    const recordedBeacons = [
+      { name: "AppLaunchComplete", timestamp: 1700000001000 },
+      { name: "AppDialogInitiate", timestamp: 1700000002000 },
+    ];
+    const tab = connectMockBrowserTab(middleware, {
+      host,
+      stage,
+      getSignalBeacons: () => recordedBeacons,
+    });
+
+    // Untracked by default.
+    const initialRes = createMockRes();
+    middleware(createMockReq("/query/fwbeacons"), initialRes.raw, vi.fn());
+    await initialRes.done;
+    expect(initialRes.statusCode).toBe(200);
+    expect(initialRes.body.toString("utf8")).toContain("<tracking-enabled>false</tracking-enabled>");
+
+    // Enable tracking via POST /fwbeacons/track.
+    const trackRes = createMockRes();
+    middleware(createMockReq("/fwbeacons/track", { method: "POST" }), trackRes.raw, vi.fn());
+    await trackRes.done;
+    expect(trackRes.statusCode).toBe(200);
+    expect(trackRes.body.toString("utf8")).toContain("<tracking-enabled>true</tracking-enabled>");
+    expect(trackRes.body.toString("utf8")).toContain("<status>OK</status>");
+
+    // GET /query/fwbeacons now returns live recorded beacons in hardware XML format.
+    const trackedXmlRes = createMockRes();
+    middleware(createMockReq("/query/fwbeacons"), trackedXmlRes.raw, vi.fn());
+    await trackedXmlRes.done;
+    const xml = trackedXmlRes.body.toString("utf8");
+    expect(trackedXmlRes.statusCode).toBe(200);
+    expect(xml).toContain("<tracking-enabled>true</tracking-enabled>");
+    expect(xml).toContain("<plugin-id>dev</plugin-id>");
+    expect(xml).toContain("<count>2</count>");
+    expect(xml).toContain("<app-launch-complete><timestamp>1700000001000</timestamp></app-launch-complete>");
+    expect(xml).toContain("<app-dialog-initiate><timestamp>1700000002000</timestamp></app-dialog-initiate>");
+
+    // JSON query format exposes structured beacons array.
+    const trackedJsonRes = createMockRes();
+    middleware(createMockReq("/query/fwbeacons?format=json"), trackedJsonRes.raw, vi.fn());
+    await trackedJsonRes.done;
+    const json = JSON.parse(trackedJsonRes.body.toString("utf8"));
+    expect(json.trackingEnabled).toBe(true);
+    expect(json.count).toBe(2);
+    expect(json.beacons.map((b: { name: string }) => b.name)).toEqual([
+      "AppLaunchComplete",
+      "AppDialogInitiate",
+    ]);
+
+    // Disable tracking via POST /fwbeacons/untrack.
+    const untrackRes = createMockRes();
+    middleware(createMockReq("/fwbeacons/untrack", { method: "POST" }), untrackRes.raw, vi.fn());
+    await untrackRes.done;
+    expect(untrackRes.statusCode).toBe(200);
+    expect(untrackRes.body.toString("utf8")).toContain("<tracking-enabled>false</tracking-enabled>");
+
+    const afterUntrackRes = createMockRes();
+    middleware(createMockReq("/query/fwbeacons"), afterUntrackRes.raw, vi.fn());
+    await afterUntrackRes.done;
+    expect(afterUntrackRes.body.toString("utf8")).toContain(
+      "<tracking-enabled>false</tracking-enabled>"
+    );
+
+    tab.disconnect();
+    middleware.close();
+  });
 });

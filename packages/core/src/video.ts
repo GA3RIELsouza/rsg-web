@@ -1,4 +1,5 @@
 import { resolveAssetUrl } from "./assets";
+import { parseRsgColor } from "./color";
 import type { HostNode } from "./nodes";
 import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH } from "./stage";
 
@@ -478,6 +479,22 @@ export function createVideoController(
         : 0;
     placeholder.progressFill.style.width = `${pct.toFixed(1)}%`;
     placeholder.timecodeEl.textContent = `${formatTimecode(entry.position)} / ${formatTimecode(entry.duration)}`;
+
+    const trickBar = node.props.trickPlayBar as { props?: Record<string, unknown> } | undefined;
+    if (trickBar && typeof trickBar === "object" && trickBar.props) {
+      const fillColor = parseRsgColor(trickBar.props.filledBarBlendColor as string | undefined);
+      const trackColor = parseRsgColor(trickBar.props.trackBlendColor as string | undefined);
+      const textColor = parseRsgColor(trickBar.props.textColor as string | undefined);
+      if (fillColor) {
+        placeholder.progressFill.style.backgroundColor = fillColor;
+      }
+      if (trackColor && placeholder.progressFill.parentElement) {
+        placeholder.progressFill.parentElement.style.backgroundColor = trackColor;
+      }
+      if (textColor) {
+        placeholder.timecodeEl.style.color = textColor;
+      }
+    }
   };
 
   const startPositionTimer = (entry: ActiveVideo, content: ResolvedVideoContent) => {

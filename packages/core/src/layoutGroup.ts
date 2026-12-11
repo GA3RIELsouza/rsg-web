@@ -70,7 +70,7 @@ export function measureNodeLocalBounds(node: HostNode): BoundingRect {
     return { x: 0, y: 0, width: 0, height: 0 };
   }
 
-  if (node.tag === "layoutGroup" && node.layoutBounds) {
+  if (node.layoutBounds) {
     return node.layoutBounds;
   }
 

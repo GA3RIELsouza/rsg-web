@@ -38,6 +38,7 @@ const docRegistries = new WeakMap<
     styleEl: HTMLStyleElement | null;
     uriToFamily: Map<string, string>;
     failedUrls: Map<string, unknown>;
+    loadPromises: Map<string, Promise<void>>;
     counter: number;
   }
 >();
@@ -45,7 +46,13 @@ const docRegistries = new WeakMap<
 function getDocRegistry(doc: Document) {
   let reg = docRegistries.get(doc);
   if (!reg) {
-    reg = { styleEl: null, uriToFamily: new Map(), failedUrls: new Map(), counter: 0 };
+    reg = {
+      styleEl: null,
+      uriToFamily: new Map(),
+      failedUrls: new Map(),
+      loadPromises: new Map(),
+      counter: 0,
+    };
     docRegistries.set(doc, reg);
   }
   return reg;
@@ -87,7 +94,7 @@ export function registerFontFace(
     try {
       const face = new FontFace(family, `url(${JSON.stringify(url)})`);
       doc.fonts.add(face);
-      void face
+      const loadPromise = face
         .load()
         .then(() => {
           onFontLoaded?.();
@@ -96,6 +103,7 @@ export function registerFontFace(
           reg.failedUrls.set(url, error);
           onFontError?.(uri, url, error);
         });
+      reg.loadPromises.set(url, loadPromise);
       registeredViaApi = true;
     } catch (error) {
       reg.failedUrls.set(url, error);
@@ -109,6 +117,38 @@ export function registerFontFace(
   }
 
   return family;
+}
+
+export async function waitForFontReady(
+  fontProp: unknown,
+  doc: Document | null,
+  pkgBaseUrl = ""
+): Promise<void> {
+  if (!fontProp || !doc) {
+    return;
+  }
+
+  let uri = "";
+  if (typeof fontProp === "string") {
+    uri = fontProp;
+  } else if (typeof fontProp === "object" && "props" in fontProp) {
+    const props = (fontProp as { props: Record<string, unknown> }).props;
+    if (typeof props.uri === "string") {
+      uri = props.uri;
+    }
+  }
+
+  if (!uri || uri.startsWith("font:")) {
+    return;
+  }
+
+  registerFontFace(uri, doc, pkgBaseUrl);
+  const url = resolveAssetUrl(uri, pkgBaseUrl);
+  const reg = getDocRegistry(doc);
+  const pending = reg.loadPromises.get(url);
+  if (pending) {
+    await pending;
+  }
 }
 
 export function resolveSimpleLabelFont(

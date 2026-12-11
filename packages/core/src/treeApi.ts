@@ -4,6 +4,7 @@ import {
   type AnchorNode,
   type AnNodeRef,
   type NodeFieldChangeEvent,
+  type RemoteKeyName,
   type StructuredDataApi,
   type TmArrayRef,
   type TmNodeRef,
@@ -19,6 +20,16 @@ import {
   syncBoundingTracker,
   type BoundingTrackerContext,
 } from "./boundingTracker";
+import {
+  createChannelStoreController,
+  isChannelStoreTag,
+  type ChannelStoreController,
+  type ChannelStoreFixtures,
+} from "./channelStore";
+import {
+  createControlsAndPanelsController,
+  isControlOrPanelTag,
+} from "./controlsAndPanels";
 import { createDialogManager } from "./dialog";
 import {
   createDiagnosticsCollector,
@@ -27,8 +38,19 @@ import {
   type RuntimeDiagnostic,
   type RuntimeDiagnosticInput,
 } from "./diagnostics";
+import {
+  createSceneGraphFocusEngine,
+  type SceneGraphFocusEngine,
+  type SceneGraphKeyDispatchResult,
+} from "./focusEngine";
 import { cleanupLayoutGroup, syncLayoutGroup } from "./layoutGroup";
+import { createListsAndGridsController, isListOrGridTag } from "./listsAndGrids";
 import { cleanupMaskGroup, syncMaskGroup } from "./maskGroup";
+import {
+  createMediaHelpersController,
+  isMediaHelperTag,
+  isMediaHelperVisualTag,
+} from "./mediaHelpers";
 import {
   cleanupHostNode,
   createHostNode,
@@ -50,6 +72,7 @@ export interface DomTreeHostOptions {
   defaultFontFamily?: string;
   onModalOpenChange?: (isOpen: boolean) => void;
   diagnostics?: DiagnosticsOptions;
+  channelStore?: ChannelStoreFixtures;
 }
 
 export interface DomTreeHostStats {
@@ -75,6 +98,11 @@ export interface DomTreeHost {
   findNodeById: (id: string) => HostNode | undefined;
   dispatchFieldChange: (nodeRef: TmNodeRef, fieldName: string, value: unknown) => boolean;
   isModalOpen: () => boolean;
+  focusEngine: SceneGraphFocusEngine;
+  getFocusedNode: () => HostNode | null;
+  getFocusChain: () => HostNode[];
+  dispatchRemoteKey: (key: RemoteKeyName, press: boolean) => SceneGraphKeyDispatchResult;
+  channelStore: ChannelStoreController;
   diagnostics: DiagnosticsCollector;
   getDiagnostics: () => RuntimeDiagnostic[];
   clearDiagnostics: () => void;
@@ -85,7 +113,17 @@ export interface DomTreeHost {
 
 const ANIMATION_TAGS = new Set(["animation", "sequentialAnimation", "parallelAnimation"]);
 const MODAL_TAGS = new Set(["modal", "modal-dialog"]);
-const ANCESTOR_SYNC_TAGS = new Set(["layoutGroup", "maskGroup", "bounding-tracker"]);
+const ANCESTOR_SYNC_TAGS = new Set([
+  "layoutGroup",
+  "maskGroup",
+  "bounding-tracker",
+  "panelSet",
+  "listPanel",
+  "managedListPanel",
+  "buttonGroup",
+  "targetGroup",
+  "targetList",
+]);
 
 function getNodeDepth(node: HostNode): number {
   let depth = 0;
@@ -377,6 +415,8 @@ export function createDomTreeHost(
     onModalOpenChange: options.onModalOpenChange,
   });
 
+  const channelStore = createChannelStoreController(dispatchFieldChange, options.channelStore);
+
   const trackDependent = (targetRef: object, owner: HostNode) => {
     let set = refDependents.get(targetRef);
     if (!set) {
@@ -405,15 +445,14 @@ export function createDomTreeHost(
         dirtyNodes.add(dep);
       }
     }
-    // Dialog child updates (e.g. stdDlgButton text) bubble up to the owning modal node.
+    // Referenced subtree updates (e.g. ContentNode children, TargetSet rects, dialog buttons)
+    // bubble up to the owning host node.
     let ancestor = node.parent;
     while (ancestor) {
       const ancestorDeps = refDependents.get(ancestor.ref);
       if (ancestorDeps) {
         for (const dep of ancestorDeps) {
-          if (MODAL_TAGS.has(dep.tag)) {
-            dirtyNodes.add(dep);
-          }
+          dirtyNodes.add(dep);
         }
       }
       if (
@@ -428,6 +467,72 @@ export function createDomTreeHost(
       ancestor = ancestor.parent;
     }
   };
+
+  let focusEngineRef: SceneGraphFocusEngine | null = null;
+
+  const controlsAndPanelsController = createControlsAndPanelsController({
+    pkgBaseUrl,
+    stageWidth,
+    stageHeight,
+    defaultFontFamily: options.defaultFontFamily,
+    dispatchFieldChange,
+    markNodeDirty: markDirtyWithDependents,
+    setFocus: (target, focus) => {
+      focusEngineRef?.setFocus(target, focus);
+    },
+    isInFocusChain: (target) => focusEngineRef?.isInFocusChain(target) ?? false,
+  });
+
+  const listsAndGridsController = createListsAndGridsController({
+    pkgBaseUrl,
+    stageWidth,
+    defaultFontFamily: options.defaultFontFamily,
+    dispatchFieldChange,
+    markNodeDirty: markDirtyWithDependents,
+    onListEvent: (listNode, field, value) => {
+      controlsAndPanelsController.notifyListEvent(listNode, field, value);
+    },
+  });
+
+  const mediaHelpersController = createMediaHelpersController({
+    pkgBaseUrl,
+    stageWidth,
+    defaultFontFamily: options.defaultFontFamily,
+    dispatchFieldChange,
+  });
+
+  const focusEngine = createSceneGraphFocusEngine({
+    rootNode,
+    isModalOpen: () => dialogManager.isModalOpen(),
+    markNodeDirty: markDirtyWithDependents,
+    dispatchFieldChange,
+    onNodeKeyEvent: (node, key, press) => {
+      if (isListOrGridTag(node.tag)) {
+        return listsAndGridsController.handleKeyEvent(node, key, press);
+      }
+      if (isControlOrPanelTag(node.tag)) {
+        return controlsAndPanelsController.handleKeyEvent(node, key, press);
+      }
+      return false;
+    },
+    onFocusChanged: (prevFocused, nextFocused) => {
+      if (prevFocused) {
+        if (isListOrGridTag(prevFocused.tag)) {
+          listsAndGridsController.handleFocusChange(prevFocused, false);
+        } else if (isControlOrPanelTag(prevFocused.tag)) {
+          controlsAndPanelsController.handleFocusChange(prevFocused, false);
+        }
+      }
+      if (nextFocused) {
+        if (isListOrGridTag(nextFocused.tag)) {
+          listsAndGridsController.handleFocusChange(nextFocused, true);
+        } else if (isControlOrPanelTag(nextFocused.tag)) {
+          controlsAndPanelsController.handleFocusChange(nextFocused, true);
+        }
+      }
+    },
+  });
+  focusEngineRef = focusEngine;
 
   const notifyCommitListeners = () => {
     for (const listener of commitListeners) {
@@ -448,6 +553,7 @@ export function createDomTreeHost(
     const maskGroups: HostNode[] = [];
     const boundingTrackers: HostNode[] = [];
     const tweenNodes: HostNode[] = [];
+    const panelSets: HostNode[] = [];
 
     for (const node of toSync) {
       if (!isKnownNodeTag(node.tag) && !reportedUnknownNodes.has(node.ref)) {
@@ -467,6 +573,14 @@ export function createDomTreeHost(
         syncNodeStyles(node, syncContext);
         if (node.tag === "video") {
           videoController.syncVideoNode(node);
+        } else if (isListOrGridTag(node.tag)) {
+          listsAndGridsController.syncNode(node);
+        } else if (node.tag === "panelSet") {
+          panelSets.push(node);
+        } else if (isControlOrPanelTag(node.tag)) {
+          controlsAndPanelsController.syncNode(node);
+        } else if (isMediaHelperVisualTag(node.tag)) {
+          mediaHelpersController.syncNode(node);
         } else if (node.tag === "layoutGroup") {
           layoutGroups.push(node);
         } else if (node.tag === "maskGroup") {
@@ -480,9 +594,17 @@ export function createDomTreeHost(
         tweenNodes.push(node);
       } else if (node.tag === "audio") {
         audioController.syncAudioNode(node);
+      } else if (node.tag === "soundEffect") {
+        mediaHelpersController.syncNode(node);
       } else if (MODAL_TAGS.has(node.tag)) {
         dialogManager.syncModalNode(node);
+      } else if (isChannelStoreTag(node.tag)) {
+        channelStore.syncNode(node);
       }
+    }
+
+    for (const ps of panelSets) {
+      controlsAndPanelsController.syncNode(ps);
     }
 
     for (const tn of tweenNodes) {
@@ -539,6 +661,9 @@ export function createDomTreeHost(
     boundingTrackerContext.stageWidth = width;
     boundingTrackerContext.stageHeight = height;
     videoController.setStageSize(width, height);
+    listsAndGridsController.setStageSize(width);
+    controlsAndPanelsController.setStageSize(width, height);
+    mediaHelpersController.setStageSize(width);
   };
 
   const resyncAll = () => {
@@ -570,6 +695,13 @@ export function createDomTreeHost(
       if (propName === "id") {
         diagnostics.updateNodeId(node.ref, typeof value === "string" ? value : undefined);
       }
+      if (isChannelStoreTag(node.tag)) {
+        channelStore.notifyPropWritten(node, propName, value);
+      } else if (isMediaHelperTag(node.tag)) {
+        mediaHelpersController.notifyPropWritten(node, propName, value);
+      } else if (isControlOrPanelTag(node.tag)) {
+        controlsAndPanelsController.notifyPropWritten(node, propName, value);
+      }
       markDirtyWithDependents(node);
     });
   };
@@ -592,6 +724,14 @@ export function createDomTreeHost(
       videoController.removeVideoNode(node);
     } else if (MODAL_TAGS.has(node.tag)) {
       dialogManager.removeModalNode(node);
+    } else if (isChannelStoreTag(node.tag)) {
+      channelStore.removeNode(node);
+    } else if (isListOrGridTag(node.tag)) {
+      listsAndGridsController.removeNode(node);
+    } else if (isControlOrPanelTag(node.tag)) {
+      controlsAndPanelsController.removeNode(node);
+    } else if (isMediaHelperTag(node.tag)) {
+      mediaHelpersController.removeNode(node);
     }
     for (const val of Object.values(node.props)) {
       if (val && typeof val === "object" && "ref" in val) {
@@ -695,6 +835,7 @@ export function createDomTreeHost(
         if (!parent || !child) {
           return;
         }
+        const prevParent = child.parent;
         const index = parent.children.indexOf(child);
         if (index !== -1) {
           parent.children.splice(index, 1);
@@ -702,6 +843,7 @@ export function createDomTreeHost(
         child.parent = null;
         child.layoutTranslation = null;
         child.element?.remove();
+        focusEngine.handleNodeRemoved(child, prevParent);
         cleanupSubtree(child);
         markDirtyWithDependents(parent);
       });
@@ -788,6 +930,19 @@ export function createDomTreeHost(
             typeof entries.id === "string" ? entries.id : undefined
           );
         }
+        if (isChannelStoreTag(node.tag)) {
+          for (const [k, v] of Object.entries(entries)) {
+            channelStore.notifyPropWritten(node, k, v);
+          }
+        } else if (isMediaHelperTag(node.tag)) {
+          for (const [k, v] of Object.entries(entries)) {
+            mediaHelpersController.notifyPropWritten(node, k, v);
+          }
+        } else if (isControlOrPanelTag(node.tag)) {
+          for (const [k, v] of Object.entries(entries)) {
+            controlsAndPanelsController.notifyPropWritten(node, k, v);
+          }
+        }
         markDirtyWithDependents(node);
       });
     },
@@ -812,8 +967,7 @@ export function createDomTreeHost(
         if (!node) {
           return;
         }
-        node.focused = focus;
-        markDirtyWithDependents(node);
+        focusEngine.setFocus(node, focus);
       });
     },
 
@@ -883,6 +1037,17 @@ export function createDomTreeHost(
     findNodeById,
     dispatchFieldChange,
     isModalOpen: () => dialogManager.isModalOpen(),
+    focusEngine,
+    getFocusedNode: () => focusEngine.getFocusedNode(),
+    getFocusChain: () => focusEngine.getFocusChain(),
+    dispatchRemoteKey: (key, press) => {
+      const result = focusEngine.dispatchKey(key, press);
+      if (dirtyNodes.size > 0) {
+        flushDirtyNodes();
+      }
+      return result;
+    },
+    channelStore,
     diagnostics,
     getDiagnostics: () => diagnostics.getDiagnostics(),
     clearDiagnostics: () => diagnostics.clear(),
@@ -897,6 +1062,11 @@ export function createDomTreeHost(
       audioController.dispose();
       videoController.dispose();
       dialogManager.dispose();
+      focusEngine.dispose();
+      channelStore.dispose();
+      listsAndGridsController.dispose();
+      controlsAndPanelsController.dispose();
+      mediaHelpersController.dispose();
       for (const node of nodes.values()) {
         cleanupHostNode(node);
         if (node.tag === "layoutGroup") {

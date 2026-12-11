@@ -626,7 +626,8 @@ export function createVirtualBootstrapCode(options: VirtualBootstrapCodeOptions)
     "      );",
     "    },",
     "    mountOptions",
-    "  );"
+    "  );",
+    "  bridge.attachHost(mounted.host);"
   );
 
   if (options.ecp) {

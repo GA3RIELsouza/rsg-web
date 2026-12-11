@@ -8,6 +8,7 @@ import { provideRenderAnchor } from "@roku-sdk/solid/internal";
 import { makeStructuredDataHandler } from "@roku-sdk/ts-core";
 import { createComponent } from "solid-js";
 
+import type { ChannelStoreFixtures } from "./channelStore";
 import type { DiagnosticsOptions } from "./diagnostics";
 import {
   createErrorOverlay,
@@ -21,6 +22,7 @@ import {
   type DevHudStateSnapshot,
 } from "./hud";
 import { createStringInterner } from "./interner";
+import { registerFontMeasureHost } from "./runtime/fontMeasure";
 import {
   installRuntimeShims,
   subscribeUnsupportedSingletons,
@@ -51,6 +53,8 @@ export interface MountRsgAppOptions {
   hud?: boolean | MountHudOptions;
   /** Optional runtime diagnostics configuration (console warnings default to false). */
   diagnostics?: DiagnosticsOptions;
+  /** Optional initial `<ChannelStore>` (`<channelStoreExt>`) mock fixtures. */
+  channelStore?: ChannelStoreFixtures;
   /**
    * Wrap the mounted tree in a SolidJS `ErrorBoundary` and render an in-stage error overlay
    * with stack trace + Retry/Reload buttons on render or runtime errors (default: true).
@@ -174,10 +178,18 @@ export function mountRsgApp(
     defaultFontFamily: stage.fontFamily,
     onModalOpenChange: options.onModalOpenChange,
     diagnostics: options.diagnostics,
+    channelStore: options.channelStore,
   });
 
   const unsubscribeResolution = stage.onResolutionChange((w, h) => {
     host.setStageSize(w, h);
+  });
+
+  const unregisterFontMeasureHost = registerFontMeasureHost({
+    resolveFontNode: (ref) => host.getNode(ref),
+    getDocument: () => options.container.ownerDocument ?? null,
+    getPkgBaseUrl: () => options.pkgBaseUrl ?? "",
+    getDefaultFontFamily: () => stage.fontFamily,
   });
 
   const errorOverlayEnabled = options.errorOverlay !== false;
@@ -308,6 +320,7 @@ export function mountRsgApp(
       }
       errorOverlay?.destroy();
       hud?.destroy();
+      unregisterFontMeasureHost();
       unsubscribeUnsupportedSingletons();
       unsubscribeResolution();
       disposeSolid();

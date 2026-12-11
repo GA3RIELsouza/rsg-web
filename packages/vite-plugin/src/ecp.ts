@@ -10,6 +10,7 @@ import {
   type EcpAppUiSnapshot,
   type EcpBitmapsSnapshot,
   type EcpDeviceInfoSnapshot,
+  type EcpFwBeaconsSnapshot,
   type EcpMediaPlayerSnapshot,
   type EcpRelayCommand,
   type EcpRelayReply,
@@ -666,6 +667,8 @@ type MatchedRoute =
   | { kind: "key"; action: "keypress" | "keydown" | "keyup"; rawKey: string }
   | { kind: "launch"; appId: string }
   | { kind: "input" }
+  | { kind: "fwbeacons-track" }
+  | { kind: "fwbeacons-untrack" }
   | { kind: "query-device-info" }
   | { kind: "query-apps" }
   | { kind: "query-active-app" }
@@ -809,8 +812,76 @@ function matchRoute(
   if (relPath === "/input") {
     return { kind: "input" };
   }
+  if (relPath === "/fwbeacons/track") {
+    return { kind: "fwbeacons-track" };
+  }
+  if (relPath === "/fwbeacons/untrack") {
+    return { kind: "fwbeacons-untrack" };
+  }
 
   return null;
+}
+
+function toFwBeaconXmlTag(beaconName: string): string {
+  switch (beaconName) {
+    case "AppLaunchComplete":
+      return "app-launch-complete";
+    case "AppDialogInitiate":
+      return "app-dialog-initiate";
+    case "AppDialogComplete":
+      return "app-dialog-complete";
+    case "EPGLaunchInitiate":
+      return "epg-launch-initiate";
+    case "EPGLaunchComplete":
+      return "epg-launch-complete";
+    default:
+      return (
+        beaconName
+          .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
+          .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, "-")
+          .replace(/^-+|-+$/g, "") || "app-beacon"
+      );
+  }
+}
+
+function formatFwBeaconsXml(
+  trackingEnabled: boolean,
+  timestamp: number,
+  snapshot?: EcpFwBeaconsSnapshot
+): string {
+  if (!trackingEnabled) {
+    return [
+      XML_DECLARATION,
+      "<fwbeacons>",
+      "\t<tracking-enabled>false</tracking-enabled>",
+      `\t<timestamp>${timestamp}</timestamp>`,
+      "\t<status>OK</status>",
+      "</fwbeacons>",
+      "",
+    ].join("\n");
+  }
+
+  const pluginId = snapshot?.app.id ?? "dev";
+  const pluginTitle = snapshot?.app.title ?? "RSG Web Preview";
+  const beacons = snapshot?.beacons ?? [];
+  const lines = [
+    XML_DECLARATION,
+    "<fwbeacons>",
+    "\t<tracking-enabled>true</tracking-enabled>",
+    `\t<plugin-id>${escapeXml(pluginId)}</plugin-id>`,
+    `\t<plugin-title>${escapeXml(pluginTitle)}</plugin-title>`,
+    "\t<drop-count>0</drop-count>",
+    "\t<interval-drop-count>0</interval-drop-count>",
+    `\t<count>${beacons.length}</count>`,
+  ];
+  for (const beacon of beacons) {
+    const tag = toFwBeaconXmlTag(beacon.name);
+    lines.push(`\t<${tag}><timestamp>${beacon.timestamp}</timestamp></${tag}>`);
+  }
+  lines.push(`\t<timestamp>${timestamp}</timestamp>`, "\t<status>OK</status>", "</fwbeacons>", "");
+  return lines.join("\n");
 }
 
 export function createEcpMiddleware(options: RsgEcpOptions = {}): EcpMiddleware {
@@ -823,6 +894,7 @@ export function createEcpMiddleware(options: RsgEcpOptions = {}): EcpMiddleware 
   const clients = new Map<string, ServerResponse>();
   const pending = new Map<string, PendingRelayRequest>();
   let cachedScreenshot: CachedScreenshot | null = null;
+  let fwBeaconsTrackingEnabled = false;
   let nextRequestSeq = 1;
 
   const getActiveClient = (): [string, ServerResponse] | null => {
@@ -1162,6 +1234,34 @@ export function createEcpMiddleware(options: RsgEcpOptions = {}): EcpMiddleware 
       return;
     }
 
+    if (route.kind === "fwbeacons-track" || route.kind === "fwbeacons-untrack") {
+      if (method !== "POST") {
+        sendEmpty(res, 404);
+        return;
+      }
+      fwBeaconsTrackingEnabled = route.kind === "fwbeacons-track";
+      if (wantsJson(req, parsedUrl, devExtensions)) {
+        sendJson(res, 200, {
+          trackingEnabled: fwBeaconsTrackingEnabled,
+          status: "OK",
+        });
+      } else {
+        sendXml(
+          res,
+          200,
+          [
+            XML_DECLARATION,
+            "<fwbeacons>",
+            `\t<tracking-enabled>${fwBeaconsTrackingEnabled ? "true" : "false"}</tracking-enabled>`,
+            "\t<status>OK</status>",
+            "</fwbeacons>",
+            "",
+          ].join("\n")
+        );
+      }
+      return;
+    }
+
     // All `/query/*` routes accept GET only; wrong HTTP methods return 404 empty body on hardware.
     if (route.kind !== "screenshot" && method !== "GET") {
       sendEmpty(res, 404);
@@ -1390,23 +1490,56 @@ export function createEcpMiddleware(options: RsgEcpOptions = {}): EcpMiddleware 
 
     if (route.kind === "query-fwbeacons") {
       const timestamp = Date.now();
-      if (wantsJson(req, parsedUrl, devExtensions)) {
-        sendJson(res, 200, { trackingEnabled: false, timestamp, status: "OK" });
-      } else {
-        sendXml(
-          res,
-          200,
-          [
-            XML_DECLARATION,
-            "<fwbeacons>",
-            "\t<tracking-enabled>false</tracking-enabled>",
-            `\t<timestamp>${timestamp}</timestamp>`,
-            "\t<status>OK</status>",
-            "</fwbeacons>",
-            "",
-          ].join("\n")
-        );
+      if (!fwBeaconsTrackingEnabled) {
+        if (wantsJson(req, parsedUrl, devExtensions)) {
+          sendJson(res, 200, { trackingEnabled: false, timestamp, status: "OK" });
+        } else {
+          sendXml(res, 200, formatFwBeaconsXml(false, timestamp));
+        }
+        return;
       }
+
+      if (clients.size === 0) {
+        if (wantsJson(req, parsedUrl, devExtensions)) {
+          sendJson(res, 200, {
+            trackingEnabled: true,
+            pluginId: "dev",
+            pluginTitle: "RSG Web Preview",
+            dropCount: 0,
+            intervalDropCount: 0,
+            count: 0,
+            beacons: [],
+            timestamp,
+            status: "OK",
+          });
+        } else {
+          sendXml(res, 200, formatFwBeaconsXml(true, timestamp));
+        }
+        return;
+      }
+
+      void sendCommandToBrowser((requestId) => ({
+        requestId,
+        type: "query-fwbeacons",
+      })).then((reply) => {
+        const snapshot = reply.ok && reply.body ? (reply.body as EcpFwBeaconsSnapshot) : undefined;
+        const now = snapshot?.timestamp ?? Date.now();
+        if (wantsJson(req, parsedUrl, devExtensions)) {
+          sendJson(res, 200, {
+            trackingEnabled: true,
+            pluginId: snapshot?.app.id ?? "dev",
+            pluginTitle: snapshot?.app.title ?? "RSG Web Preview",
+            dropCount: 0,
+            intervalDropCount: 0,
+            count: snapshot?.beacons.length ?? 0,
+            beacons: snapshot?.beacons ?? [],
+            timestamp: now,
+            status: "OK",
+          });
+        } else {
+          sendXml(res, 200, formatFwBeaconsXml(true, now, snapshot));
+        }
+      });
       return;
     }
 

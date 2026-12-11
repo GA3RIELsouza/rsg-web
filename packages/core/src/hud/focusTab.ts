@@ -334,6 +334,9 @@ export function createFocusTab(options: FocusTabOptions): FocusTabHandle {
         if (entry.repeat) {
           row.dataset.rsgHudKeyRepeat = "true";
         }
+        if (entry.handledBy) {
+          row.dataset.rsgHudKeyHandledBy = entry.handledBy;
+        }
         Object.assign(row.style, {
           display: "flex",
           flexWrap: "wrap",
@@ -351,7 +354,7 @@ export function createFocusTab(options: FocusTabOptions): FocusTabHandle {
         left.style.color = "#e2e8f0";
 
         const right = doc.createElement("span");
-        right.textContent = meta.label;
+        right.textContent = entry.handledBy ? `${meta.label} · ${entry.handledBy}` : meta.label;
         Object.assign(right.style, {
           color: meta.color,
           fontWeight: "600",

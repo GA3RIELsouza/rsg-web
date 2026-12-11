@@ -294,6 +294,18 @@ export interface EcpBitmapsSnapshot {
   bitmaps: EcpBitmapEntry[];
 }
 
+export interface EcpBeaconEntry {
+  name: string;
+  timestamp: number;
+  isoTime?: string;
+}
+
+export interface EcpFwBeaconsSnapshot {
+  app: EcpActiveAppSnapshot;
+  beacons: EcpBeaconEntry[];
+  timestamp: number;
+}
+
 export type EcpScreenshotFormat = "svg" | "png" | "jpeg";
 
 export interface EcpScreenshotResult {
@@ -313,6 +325,7 @@ export type EcpRelayCommand =
   | { requestId: string; type: "query-scenegraph" }
   | { requestId: string; type: "query-media-player" }
   | { requestId: string; type: "query-bitmaps" }
+  | { requestId: string; type: "query-fwbeacons" }
   | { requestId: string; type: "query-icon"; appId: string }
   | { requestId: string; type: "query-registry"; appId: string }
   | { requestId: string; type: "screenshot"; format?: EcpScreenshotFormat };
@@ -351,6 +364,8 @@ export interface EcpBridgeOptions {
   relayPath?: string;
   getDeviceInfo?: () => Record<string, unknown> | null;
   getAppInfo?: () => Record<string, unknown> | null;
+  /** Optional provider for recorded `SignalBeacon` emissions (defaults to reading `@rsg-web/core`'s runtime bridge). */
+  getSignalBeacons?: () => EcpBeaconEntry[];
   EventSource?: EcpEventSourceConstructor;
   fetch?: typeof globalThis.fetch;
 }
@@ -431,6 +446,36 @@ const SG_CLASS_MAP: Record<string, string> = {
   standardProgressDialogExt: "StandardProgressDialogExt",
   "modal-dialog": "ModalDialog",
   modal: "ModalDialog",
+  "key-handler": "key-handler",
+  keyHandler: "key-handler",
+  focusable: "focusable",
+  "focusable-group": "focusable-group",
+  focusableGroup: "focusable-group",
+  channelStoreExt: "channelStoreExt",
+  channelStore: "ChannelStore",
+  rowList: "RowList",
+  zoomRowList: "ZoomRowList",
+  markupList: "MarkupList",
+  markupGrid: "MarkupGrid",
+  posterGrid: "PosterGrid",
+  labelList: "LabelList",
+  checkList: "CheckList",
+  radioButtonList: "RadioButtonList",
+  timeGrid: "TimeGrid",
+  targetGroup: "TargetGroup",
+  targetList: "TargetList",
+  targetSet: "TargetSet",
+  button: "Button",
+  buttonGroup: "ButtonGroup",
+  overhang: "Overhang",
+  panelSet: "PanelSet",
+  panel: "Panel",
+  listPanel: "ListPanel",
+  managedListPanel: "managedListPanel",
+  animatedImage: "AnimatedImage",
+  bifDisplay: "BifDisplay",
+  trickPlayBar: "TrickPlayBar",
+  progressBar: "ProgressBar",
 };
 
 export function mapTagToSgClassName(tag: string): string {
@@ -1421,6 +1466,31 @@ export function attachEcpBridge(options: EcpBridgeOptions): EcpBridgeHandle {
             ok: true,
             status: 200,
             body: collectBitmapsSnapshot(options.host, app.id),
+          };
+        }
+        case "query-fwbeacons": {
+          const app = getAppSnapshot();
+          const runtimeBridge = (
+            globalThis as unknown as {
+              __rsgWebRuntimeBridge?: { getRecordedBeacons?: () => EcpBeaconEntry[] };
+            }
+          ).__rsgWebRuntimeBridge;
+          const rawBeacons =
+            options.getSignalBeacons?.() ?? runtimeBridge?.getRecordedBeacons?.() ?? [];
+          const snapshot: EcpFwBeaconsSnapshot = {
+            app,
+            beacons: rawBeacons.map((b) => ({
+              name: String(b.name),
+              timestamp: Number(b.timestamp) || Date.now(),
+              isoTime: b.isoTime,
+            })),
+            timestamp: Date.now(),
+          };
+          return {
+            requestId: command.requestId,
+            ok: true,
+            status: 200,
+            body: snapshot,
           };
         }
         case "query-icon": {

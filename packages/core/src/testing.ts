@@ -10,6 +10,7 @@ import {
   type MountHudOptions,
   type MountRsgAppOptions,
 } from "./bootstrap";
+import type { ChannelStoreController } from "./channelStore";
 import type { DevHudHandle } from "./hud";
 import {
   createKeyboardFocusBridge,
@@ -81,6 +82,7 @@ export interface RenderRsgResult {
   container: HTMLElement;
   stage: StageHandle;
   host: DomTreeHost;
+  channelStore: ChannelStoreController;
   focusBridge: KeyboardFocusBridge;
   hud?: DevHudHandle;
   keyEvent: Accessor<RemoteKeyEvent | null>;
@@ -433,8 +435,11 @@ export async function renderRsg(
     handledKeys = keys;
   };
 
+  let mounted: MountedRsgApp | undefined;
+
   const focusBridge = createKeyboardFocusBridge({
     onKeyEvent: (event) => setKeyEvent(event),
+    getHost: () => mounted?.host,
     isFocusActive: () => focusActive(),
     getHandledKeys: () => handledKeys,
     keyMap,
@@ -460,7 +465,6 @@ export async function renderRsg(
     setHandledKeys,
   };
 
-  let mounted: MountedRsgApp;
   try {
     mounted = mountRsgApp(() => ui(ctx), {
       ...restMountOptions,
@@ -508,6 +512,7 @@ export async function renderRsg(
     container,
     stage: mounted.stage,
     host: mounted.host,
+    channelStore: mounted.host.channelStore,
     focusBridge,
     hud: mounted.hud,
     keyEvent,
@@ -522,7 +527,7 @@ export async function renderRsg(
     findAllByText: (matcher, textOptions) => findAllByRsgText(result, matcher, textOptions),
     queryAllByText: (matcher, textOptions) => queryAllByRsgText(result, matcher, textOptions),
     waitForTransaction: (waitOptions) => waitForTransaction(result, waitOptions),
-    getFocusedNode: () => findDeepestFocusedNode(mounted.host.rootNode),
+    getFocusedNode: () => mounted.host.getFocusedNode() ?? findDeepestFocusedNode(mounted.host.rootNode),
     unmount,
   };
 

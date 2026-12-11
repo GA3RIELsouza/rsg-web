@@ -1,5 +1,7 @@
 import { RemoteKey, type RemoteKeyEvent, type RemoteKeyName } from "@roku-sdk/interfaces";
 
+import type { SceneGraphKeyDispatchResult } from "../focusEngine";
+
 export type KeyboardBridgeEventSource = "keyboard" | "programmatic";
 
 export type KeyboardBridgeEventOutcome =
@@ -14,10 +16,22 @@ export interface KeyboardBridgeEventRecord {
   source: KeyboardBridgeEventSource;
   outcome: KeyboardBridgeEventOutcome;
   repeat?: boolean;
+  /** SceneGraph node that handled the key natively (e.g. `key-handler#innerKH`), if any. */
+  handledBy?: string;
+}
+
+export interface SceneGraphKeyHost {
+  isModalOpen: () => boolean;
+  dispatchRemoteKey: (key: RemoteKeyName, press: boolean) => SceneGraphKeyDispatchResult;
 }
 
 export interface KeyboardFocusBridgeOptions {
-  onKeyEvent: (event: RemoteKeyEvent) => void;
+  /** Fallback handler for keys not consumed by native SceneGraph nodes (e.g. `RootFocusBoundary`). */
+  onKeyEvent?: (event: RemoteKeyEvent) => void;
+  /** Optional `DomTreeHost` to route keys through native `<key-handler>` / `<focusable-group>` nodes first. */
+  host?: SceneGraphKeyHost;
+  /** Lazy getter for the `DomTreeHost` when the bridge is created before `mountRsgApp`. */
+  getHost?: () => SceneGraphKeyHost | null | undefined;
   isFocusActive?: () => boolean;
   getHandledKeys?: () => Record<string, boolean> | undefined;
   keyMap?: Record<string, RemoteKeyName>;
@@ -36,6 +50,8 @@ export interface KeyboardDispatchOptions {
 export interface KeyboardFocusBridge {
   attach: (target?: EventTarget) => () => void;
   detach: () => void;
+  attachHost: (host: SceneGraphKeyHost | null) => void;
+  getHost: () => SceneGraphKeyHost | null;
   dispatchKey: (key: RemoteKeyName, press: boolean, options?: KeyboardDispatchOptions) => boolean;
   mapKeyboardEvent: (event: Pick<KeyboardEvent, "key" | "code">) => RemoteKeyName | undefined;
   getFocusActive: () => boolean;
@@ -149,9 +165,22 @@ export function createKeyboardFocusBridge(
     options.repeatableKeys ?? DEFAULT_REPEATABLE_KEYS
   );
   const attemptListeners = new Set<(entry: KeyboardBridgeEventRecord) => void>();
+  let attachedHost: SceneGraphKeyHost | null = null;
   let cleanup: (() => void) | undefined;
 
+  const resolveHost = (): SceneGraphKeyHost | null => {
+    return attachedHost ?? options.getHost?.() ?? options.host ?? null;
+  };
+
+  const attachHost = (host: SceneGraphKeyHost | null) => {
+    attachedHost = host;
+  };
+
   const getFocusActive = (): boolean => {
+    const activeHost = resolveHost();
+    if (activeHost?.isModalOpen()) {
+      return false;
+    }
     return options.isFocusActive ? Boolean(options.isFocusActive()) : true;
   };
 
@@ -188,6 +217,56 @@ export function createKeyboardFocusBridge(
   ): boolean => {
     const timestamp = Date.now();
     const repeatFields = repeat ? { repeat: true } : {};
+    const activeHost = resolveHost();
+
+    // Native SceneGraph routing runs first (deepest-first along the focus chain),
+    // matching Roku OS where keys bubble through <key-handler> and <focusable-group>
+    // before reaching the FocusBoundary anchor node.
+    if (activeHost) {
+      const sgResult = activeHost.dispatchRemoteKey(key, press);
+      if (sgResult.blockedByModal) {
+        emitAttempt({
+          timestamp,
+          key,
+          press,
+          source,
+          outcome: "blocked_focus_inactive",
+          ...repeatFields,
+        });
+        return false;
+      }
+      if (sgResult.handled) {
+        const handlerNode = sgResult.handledBy;
+        const handlerId =
+          handlerNode && typeof handlerNode.props.id === "string" && handlerNode.props.id
+            ? `#${handlerNode.props.id}`
+            : "";
+        const handledBy = handlerNode ? `${handlerNode.tag}${handlerId}` : undefined;
+        emitAttempt({
+          timestamp,
+          key,
+          press,
+          source,
+          outcome: "handled",
+          ...(handledBy ? { handledBy } : {}),
+          ...repeatFields,
+        });
+        return true;
+      }
+    }
+
+    if (!options.onKeyEvent) {
+      emitAttempt({
+        timestamp,
+        key,
+        press,
+        source,
+        outcome: "unhandled_key",
+        ...repeatFields,
+      });
+      return false;
+    }
+
     if (!getFocusActive()) {
       emitAttempt({
         timestamp,
@@ -283,6 +362,8 @@ export function createKeyboardFocusBridge(
   return {
     attach,
     detach,
+    attachHost,
+    getHost: resolveHost,
     dispatchKey,
     mapKeyboardEvent,
     getFocusActive,

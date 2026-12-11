@@ -148,42 +148,42 @@ Goal: Remove the manual setup cliff between zero-config `rsg-web preview` and a 
 - [ ] Verify green GitHub Actions across Node 20/22 + Ubuntu Playwright visual regression on `main`
 - [ ] Run `Release` workflow dispatch with `dry_run: true`, then tag `v0.1.0` to publish `@rsg-web/core` and `@rsg-web/vite-plugin` to npm
 
-## Phase 14 — Complete `@roku-sdk/runtime` Singleton & System Event Parity _(Requires Real Roku TV on LAN)_
+## Phase 14 — Complete `@roku-sdk/runtime` Singleton & System Event Parity _(Complete — Hardware-Validated on Roku OS 16.0.4)_
 
 > **HARD PREREQUISITE — Real Roku TV on Network Required:** Do **not** begin implementing or mark this phase complete without a developer-mode Roku TV reachable on the local network (ECP + sideloading enabled) to validate ground-truth runtime return shapes, metrics, and event payloads via clean-room test apps (never extract proprietary firmware binaries, artwork, or system fonts).
 
 Goal: Implement clean-room shims and programmable event dispatchers for all remaining `RuntimeInterfaces` singletons in `@roku-sdk/interfaces` so production RSG 2.0 apps run and test cleanly without custom boilerplate mocks.
 
-- [ ] `FontMeasureApi` (`RuntimeInterfaces.FontMeasureApi`): wire `getOneLineWidth`, `getOneLineHeight`, font metrics, and `whenReady` to the existing Canvas/heuristic text measurer so `@roku-sdk/runtime`'s `getFontMeasure()`, `whenFontReady()`, and `createFontReady()` work out of the box
-- [ ] `LifecycleAPI` (`RuntimeInterfaces.LifecycleAPI`): implement `setSuspendHandler`, `setResumeHandler`, `completeSuspend`, and `completeResume`, plus programmatic test helpers and Dev HUD triggers to simulate `"home"` and `"screensaver"` suspend/resume flows
-- [ ] `AppMemoryMonitor` (`RuntimeInterfaces.AppMemoryMonitor`): implement `getMemoryLimitPercent`, `getChannelAvailableMemory`, `getChannelMemoryLimit`, `getTSHeapInfo`, and `setMemoryWarningHandler` with configurable device memory profiles and warning-injection helpers
-- [ ] `AudioGuide` (`RuntimeInterfaces.AudioGuide` + `roku.AudioGuideHostFunc()`, including `say`, `flush`, `silence`, `speakDuration`, `speakPrice`, `speakTimeRange`) and `TextToSpeech` (`RuntimeInterfaces.TextToSpeech`): clean-room shims with a captured utterance queue/log for CVAA accessibility testing (plus optional Dev HUD speech log)
-- [ ] `FileSystem` (`RuntimeInterfaces.FileSystem`): clean-room virtual filesystem supporting read/write `tmp:/` and `cachefs:/` volumes, read-only `pkg:/` lookups (`exists`, `stat`, `getDirectoryListing`, `find`, `findRecurse`, `match`, `createDirectory`, `delete`, `copyFile`, `rename`, `getVolumeList`, `getVolumeInfo`), and `setStorageDeviceChangeHandler` events
-- [ ] `ComponentLibraryFactory` (`RuntimeInterfaces.ComponentLibraryFactory`: `createLibrary`, `load`, `setLoadStatusHandler`, `LoadStatus` transitions), `CEC` (`RuntimeInterfaces.CEC`), and `HdmiStatus` (`RuntimeInterfaces.HdmiStatus`) configurable clean-room shims
-- [ ] Wire `DeviceInfo` event handlers (`setScreensaverExitedHandler`, `setLinkStatusHandler`, `setLowGeneralMemoryHandler`, `setInternetStatusHandler`) with programmatic dispatch helpers and Dev HUD toggles to test offline/reconnect, screensaver exit, and low-memory recovery
-- [ ] Record `SignalBeacon.signal()` emissions into an inspectable timestamped log exposed to tests, Dev HUD Diagnostics, and ECP `GET /query/fwbeacons`
-- [ ] **Mandatory Hardware Validation Gate:** Sideload a clean-room RSG 2.0 probe app onto a real Roku TV on the LAN and verify `FontMeasureApi` rounding/ascent/descent, `AppMemoryMonitor` limit/heap shapes, `LifecycleAPI` suspend/resume payloads, `FileSystem` volume/stat return formats, `AudioGuide`/`TextToSpeech` formatting helpers, and `DeviceInfo` event behavior match `rsg-web`
+- [x] `FontMeasureApi` (`RuntimeInterfaces.FontMeasureApi`): wire `getOneLineWidth`, `getOneLineHeight`, font metrics, and `whenReady` to the existing Canvas/heuristic text measurer so `@roku-sdk/runtime`'s `getFontMeasure()`, `whenFontReady()`, and `createFontReady()` work out of the box
+- [x] `LifecycleAPI` (`RuntimeInterfaces.LifecycleAPI`): implement `setSuspendHandler`, `setResumeHandler`, `completeSuspend`, and `completeResume`, plus programmatic test helpers and Dev HUD triggers to simulate `"home"` and `"screensaver"` suspend/resume flows
+- [x] `AppMemoryMonitor` (`RuntimeInterfaces.AppMemoryMonitor`): implement `getMemoryLimitPercent`, `getChannelAvailableMemory`, `getChannelMemoryLimit`, `getTSHeapInfo`, and `setMemoryWarningHandler` with configurable device memory profiles and warning-injection helpers
+- [x] `AudioGuide` (`RuntimeInterfaces.AudioGuide` + `roku.AudioGuideHostFunc()`, including `say`, `flush`, `silence`, `speakDuration`, `speakPrice`, `speakTimeRange`) and `TextToSpeech` (`RuntimeInterfaces.TextToSpeech`): clean-room shims with a captured utterance queue/log for CVAA accessibility testing (plus optional Dev HUD speech log)
+- [x] `FileSystem` (`RuntimeInterfaces.FileSystem`): clean-room virtual filesystem supporting read/write `tmp:/` and `cachefs:/` volumes, read-only `pkg:/` lookups (`exists`, `stat`, `getDirectoryListing`, `find`, `findRecurse`, `match`, `createDirectory`, `delete`, `copyFile`, `rename`, `getVolumeList`, `getVolumeInfo`), and `setStorageDeviceChangeHandler` events
+- [x] `ComponentLibraryFactory` (`RuntimeInterfaces.ComponentLibraryFactory`: `createLibrary`, `load`, `setLoadStatusHandler`, `LoadStatus` transitions), `CEC` (`RuntimeInterfaces.CEC`), and `HdmiStatus` (`RuntimeInterfaces.HdmiStatus`) configurable clean-room shims
+- [x] Wire `DeviceInfo` event handlers (`setScreensaverExitedHandler`, `setLinkStatusHandler`, `setLowGeneralMemoryHandler`, `setInternetStatusHandler`) with programmatic dispatch helpers and Dev HUD toggles to test offline/reconnect, screensaver exit, and low-memory recovery
+- [x] Record `SignalBeacon.signal()` emissions into an inspectable timestamped log exposed to tests, Dev HUD Diagnostics, and ECP `GET /query/fwbeacons`
+- [x] **Mandatory Hardware Validation Gate:** Sideload a clean-room RSG 2.0 probe app onto a real Roku TV on the LAN and verify `FontMeasureApi` rounding/ascent/descent, `AppMemoryMonitor` limit/heap shapes, `LifecycleAPI` suspend/resume payloads, `FileSystem` volume/stat return formats, `AudioGuide`/`TextToSpeech` formatting helpers, and `DeviceInfo` event behavior match `rsg-web`
 
-## Phase 15 — Native Focus/Key Routing & `<ChannelStore>` Node Controller _(Requires Real Roku TV on LAN)_
+## Phase 15 — Native Focus/Key Routing & `<ChannelStore>` Node Controller _(Complete — Hardware-Validated on Roku OS 16.0.4)_
 
 > **HARD PREREQUISITE — Real Roku TV on Network Required:** Do **not** begin implementing or mark this phase complete without a developer-mode Roku TV reachable on the local network to validate native SceneGraph focus/key bubbling and `<channelStoreExt>` command/event payloads.
 
 Goal: Implement native SceneGraph focus/key-handling nodes and the real command-driven `<ChannelStore>` node protocol used by production RSG 2.0 apps.
 
-- [ ] Native SceneGraph focus & key routing engine for `<key-handler>` (`handleAllKeys`, `keys`, `bubbleUnhandledKeys`, `onKeyEvent`), `<focusable>`, and `<focusable-group>` directional focus traversal (complementing `@roku-sdk/navigation` JS focus boundaries)
-- [ ] Mockable `<ChannelStore>` (`<channelStoreExt>`) SceneGraph node controller implementing the real command-and-event protocol (`getCatalog`, `getUserData`, `getUserRegionData`, `getPurchases`, `getAllPurchases`, `doOrder`, `requestPartnerOrder`, `storeChannelCredData`, `getChannelCred`, `getStoreStatus`, `getDeviceAttestationToken` → `onCatalog`, `onUserDataObject`, `onOrderStatusObject`, `onPurchasesObject`, `onStoreChannelCredDataStatus`, `onChannelCred`, `onRequestStatus`, etc.) with programmable test fixtures and Dev HUD inspection
-- [ ] **Mandatory Hardware Validation Gate:** Validate nested `<key-handler>` / `<focusable>` / `<focusable-group>` key-bubbling & modal focus precedence and real `<ChannelStore>` response object shapes against a real Roku TV on the LAN
+- [x] Native SceneGraph focus & key routing engine for `<key-handler>` (`handleAllKeys`, `keys`, `bubbleUnhandledKeys`, `onKeyEvent`), `<focusable>`, and `<focusable-group>` directional focus traversal (complementing `@roku-sdk/navigation` JS focus boundaries)
+- [x] Mockable `<ChannelStore>` (`<channelStoreExt>`) SceneGraph node controller implementing the real command-and-event protocol (`getCatalog`, `getUserData`, `getUserRegionData`, `getPurchases`, `getAllPurchases`, `doOrder`, `requestPartnerOrder`, `storeChannelCredData`, `getChannelCred`, `getStoreStatus`, `getDeviceAttestationToken` → `onCatalog`, `onUserDataObject`, `onOrderStatusObject`, `onPurchasesObject`, `onStoreChannelCredDataStatus`, `onChannelCred`, `onRequestStatus`, etc.) with programmable test fixtures and Dev HUD inspection
+- [x] **Mandatory Hardware Validation Gate:** Validate nested `<key-handler>` / `<focusable>` / `<focusable-group>` key-bubbling & modal focus precedence and real `<ChannelStore>` response object shapes against a real Roku TV on the LAN
 
-## Phase 16 — Native Lists, Grids, Controls, Panels & Media UI Primitives _(Requires Real Roku TV on LAN)_
+## Phase 16 — Native Lists, Grids, Controls, Panels & Media UI Primitives _(Complete — Hardware-Validated on Roku OS 16.0.4)_
 
 > **HARD PREREQUISITE — Real Roku TV on Network Required:** Do **not** begin implementing or mark this phase complete without a developer-mode Roku TV reachable on the local network for side-by-side visual, geometry, and focus-animation validation of firmware-rendered C++ SceneGraph nodes.
 
 Goal: Implement the remaining SceneGraph visual, list/grid, navigation-panel, and media helper intrinsics from `@roku-sdk/components` (`sg-intrinsics.json`) so production screens render and navigate cleanly without fallback container warnings.
 
-- [ ] Native list & grid primitives: `rowList`, `zoomRowList`, `markupList`, `markupGrid`, `posterGrid`, `labelList`, `checkList`, `radioButtonList`, `timeGrid`, `targetGroup`, `targetList`, and `targetSet`
-- [ ] Native controls, chrome & panels: `button`, `buttonGroup`, `overhang`, `panelSet`, `panel`, `listPanel`, `managedListPanel`, and `animatedImage`
-- [ ] Media & audio helper nodes: `<SoundEffect>` one-shot audio playback controller, plus visual/state support for `bifDisplay`, `trickPlayBar`, and `progressBar`
-- [ ] **Mandatory Hardware Validation Gate:** Run side-by-side clean-room showcase scenes on a real Roku TV on the LAN (via ECP `/query/app-ui` + device screenshots) to validate default spacing, scroll/focus animation styles (`rowFocusAnimationStyle`, `vertFocusAnimationStyle`), focus alignment, and item-selection events
+- [x] Native list & grid primitives: `rowList`, `zoomRowList`, `markupList`, `markupGrid`, `posterGrid`, `labelList`, `checkList`, `radioButtonList`, `timeGrid`, `targetGroup`, `targetList`, and `targetSet`
+- [x] Native controls, chrome & panels: `button`, `buttonGroup`, `overhang`, `panelSet`, `panel`, `listPanel`, `managedListPanel`, and `animatedImage`
+- [x] Media & audio helper nodes: `<SoundEffect>` one-shot audio playback controller, plus visual/state support for `bifDisplay`, `trickPlayBar`, and `progressBar`
+- [x] **Mandatory Hardware Validation Gate:** Run side-by-side clean-room showcase scenes on a real Roku TV on the LAN (via ECP `/query/app-ui` + device screenshots) to validate default spacing, scroll/focus animation styles (`rowFocusAnimationStyle`, `vertFocusAnimationStyle`), focus alignment, and item-selection events
 
 ## Phase 17 — Native Keyboards, PIN Pads & Complete Dialog Surface _(Requires Real Roku TV on LAN)_
 

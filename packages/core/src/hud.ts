@@ -382,6 +382,11 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
   let screenshotFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
   const remoteHoldCleanups = new Set<() => void>();
   let destroyed = false;
+  let ownsHostAttachment = false;
+  if (focusBridge && !focusBridge.getHost()) {
+    focusBridge.attachHost(host);
+    ownsHostAttachment = true;
+  }
 
   const safeAreaOverlay = createSafeAreaOverlay(stage, options.defaultSafeAreaGuides === true);
 
@@ -1437,6 +1442,9 @@ export function attachDevHud(options: DevHudOptions): DevHudHandle {
       }
       remoteHoldCleanups.clear();
       safeAreaOverlay.destroy();
+      if (ownsHostAttachment && focusBridge?.getHost() === host) {
+        focusBridge.attachHost(null);
+      }
       inspectorTab.destroy();
       focusTab.destroy();
       diagnosticsTab.destroy();

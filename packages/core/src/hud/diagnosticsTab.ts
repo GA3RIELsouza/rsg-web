@@ -1,6 +1,8 @@
 import type { RuntimeDiagnostic, RuntimeDiagnosticCategory } from "../diagnostics";
 import type { HostNode } from "../nodes";
 import type { DomTreeHost } from "../treeApi";
+import { createChannelStoreSection } from "./channelStoreSection";
+import { createSystemEventsSection } from "./systemEventsSection";
 import { isNodeInTree } from "./utils";
 
 export type DiagnosticsFilter = "all" | RuntimeDiagnosticCategory;
@@ -185,7 +187,15 @@ export function createDiagnosticsTab(options: DiagnosticsTabOptions): Diagnostic
   });
   container.appendChild(listEl);
 
+  const systemEventsSection = createSystemEventsSection(doc);
+  container.appendChild(systemEventsSection.element);
+
+  const channelStoreSection = createChannelStoreSection(doc, host.channelStore);
+  container.appendChild(channelStoreSection.element);
+
   const render = () => {
+    systemEventsSection.render();
+    channelStoreSection.render();
     const all = host.getDiagnostics();
     consoleCheckbox.checked = host.diagnostics.isConsoleWarningsEnabled();
 
@@ -379,7 +389,8 @@ export function createDiagnosticsTab(options: DiagnosticsTabOptions): Diagnostic
       render();
     },
     destroy: () => {
-      // No external timers or subscriptions owned directly by this view.
+      systemEventsSection.destroy();
+      channelStoreSection.destroy();
     },
   };
 }
