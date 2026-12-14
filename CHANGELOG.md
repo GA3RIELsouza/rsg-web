@@ -127,3 +127,6 @@ Initial public preview release covering Phases 0–21 targeting `@roku-sdk/*` `2
   - Bundled SIL OFL `@fontsource/inter` in `examples/hello-rsg` for deterministic cross-OS text metrics and tightened Playwright `maxDiffPixelRatio` to `0.01`.
   - Added interactive `?scene=grid` (`@roku-sdk/flex-grid` with clipping, smooth scroll, and zoom-focus `gridEngineScaleTween`) and `?scene=slideshow` (`@roku-sdk/slideshow` with `DefaultChevrons` and `DefaultDotIndicator`) routes, expanded `?scene=showcase` with Phase 4 primitive panels, and extended Playwright 1920×1080 visual regression tests (5 specs, 9 golden snapshots).
   - GitHub Actions CI (`.github/workflows/ci.yml`) and tag-triggered npm release workflow (`.github/workflows/release.yml`).
+
+[Unreleased]: https://github.com/GA3RIELsouza/rsg-web/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/GA3RIELsouza/rsg-web/releases/tag/v0.1.0
