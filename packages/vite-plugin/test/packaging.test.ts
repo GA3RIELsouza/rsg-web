@@ -124,7 +124,12 @@ describe("Phase 10 — Packaging, LICENSE & virtual:rsg-web/manifest Ambient Typ
       bin: Record<string, string>;
       files: string[];
       exports: Record<string, unknown>;
+      dependencies: Record<string, string>;
     }>(path.join(VITE_PLUGIN_DIR, "package.json"));
+
+    expect(pluginPkg.dependencies["@babel/core"]).toMatch(/^\^7\./);
+    expect(pluginPkg.dependencies["@babel/preset-env"]).toMatch(/^\^7\./);
+    expect(pluginPkg.dependencies["@babel/preset-typescript"]).toMatch(/^\^7\./);
 
     expect(pluginPkg.files).toEqual(
       expect.arrayContaining(["dist", "env.d.ts", "README.md", "LICENSE"])

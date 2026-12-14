@@ -1277,6 +1277,7 @@ export function generateHeadlessHermesHostPrelude(
     value: {
       anchorNode: rootAnchorNode,
       anchorNodeRef: rootAnchorRef,
+      launchParams: Object.assign({}, __rsgConfig.launchParams),
       flushTimers: flushTimers,
       commitTransaction: runTransactionCommit,
       recordError: function (err) {

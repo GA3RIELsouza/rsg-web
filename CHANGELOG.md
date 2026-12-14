@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-14
+
+### Fixed
+
+- **@rsg-web/vite-plugin**
+  - Fixed `bundleRsgForHermes()` to adapt `@roku-sdk/rsg-ts` `defineAnchorNode(descriptor, implementation)` tuples with full `(inputs, outputs)` wiring (evaluating `descriptor.inputFields` defaults, coercing `launchParams` overrides from `__rsgHermesHost.launchParams`, and providing `outputs.handledKeys` + all declared `outputFields` callbacks) instead of invoking `def[1]` as a single-argument component.
+  - Added `@babel/plugin-transform-block-scoping` to `downlevelCodeForHermes()` (and switched adapter loops to `.forEach(...)`) so loop-scoped `let`/`const` closures work accurately on Hermes 0.12.0.
+  - Aligned `@babel/preset-env` dependency range from `^8.1.5` to `^7.29.17` to match `@babel/core@^7.29.17` and eliminate unmet peer dependency warnings.
+- **@rsg-web/core**
+  - Exposed `launchParams` on `globalThis.__rsgHermesHost` inside `generateHeadlessHermesHostPrelude()` so anchor node `inputFields` in headless Hermes runs receive configured `host.launchParams`.
+
 ## [0.1.1] - 2026-12-14
 
 ### Fixed
@@ -140,6 +151,7 @@ Initial public preview release covering Phases 0–21 targeting `@roku-sdk/*` `2
   - Added interactive `?scene=grid` (`@roku-sdk/flex-grid` with clipping, smooth scroll, and zoom-focus `gridEngineScaleTween`) and `?scene=slideshow` (`@roku-sdk/slideshow` with `DefaultChevrons` and `DefaultDotIndicator`) routes, expanded `?scene=showcase` with Phase 4 primitive panels, and extended Playwright 1920×1080 visual regression tests (5 specs, 9 golden snapshots).
   - GitHub Actions CI (`.github/workflows/ci.yml`) and tag-triggered npm release workflow (`.github/workflows/release.yml`).
 
-[Unreleased]: https://github.com/GA3RIELsouza/rsg-web/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/GA3RIELsouza/rsg-web/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/GA3RIELsouza/rsg-web/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/GA3RIELsouza/rsg-web/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/GA3RIELsouza/rsg-web/releases/tag/v0.1.0

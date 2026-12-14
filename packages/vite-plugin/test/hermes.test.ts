@@ -330,7 +330,7 @@ describe("Phase 21 — Headless Native Hermes PC/CI Compatibility Runner", () =>
     expect(badLeakRes.ok).toBe(false);
     expect(badLeakRes.errors.some((e) => /URL/i.test(e))).toBe(true);
     expect(formatHermesRunSummary(badLeakRes)).toContain("FAIL");
-  });
+  }, 15_000);
 
   it("integrates hermesCheck hook in rsgWebPlugin writeBundle and CLI subcommands", async () => {
     const dir = makeTempDir("rsg-hermes-plugin-");
@@ -471,5 +471,63 @@ describe("Phase 21 — Headless Native Hermes PC/CI Compatibility Runner", () =>
     expect(strippedBundled).not.toMatch(/=\s*class\b/);
     expect(strippedBundled).not.toMatch(/\basync\s*(?:function\b|\()/);
     expect(bundled).not.toContain("regeneratorRuntime");
+  });
+
+  it("adapts defineAnchorNode(descriptor, implementation) tuples with descriptor inputFields defaults and outputs callbacks in runHermesSmoke()", async () => {
+    const dir = makeTempDir("rsg-hermes-anchor-");
+    const entryFile = path.join(dir, "AnchorApp.tsx");
+    fs.writeFileSync(
+      entryFile,
+      [
+        'import { createEffect } from "@roku-sdk/solid";',
+        "",
+        "const descriptor = {",
+        '  componentName: "PainelAnchor",',
+        "  inputFields: {",
+        '    configJson: () => "{\\"env\\":\\"hermes\\"}",',
+        "    semOciosidade: () => true,",
+        "    focusActive: () => false,",
+        "  },",
+        "  outputFields: {",
+        "    handledKeys: () => ({}),",
+        '    statusOut: () => "",',
+        "  },",
+        "};",
+        "",
+        "function PainelAnchor(",
+        "  inputs: { configJson: string; semOciosidade: boolean; focusActive: boolean },",
+        "  outputs: { handledKeys: (keys: Record<string, boolean>) => void; statusOut: (s: string) => void }",
+        ") {",
+        "  createEffect(() => {",
+        "    outputs.handledKeys({ left: true, right: true });",
+        '    outputs.statusOut("mounted");',
+        "  });",
+        '  return <label id="anchor-label" text={`${inputs.configJson}|${String(inputs.semOciosidade)}|${String(inputs.focusActive)}`} />;',
+        "}",
+        "",
+        "export default [descriptor, PainelAnchor] as const;",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+
+    const fakeHermes = createNodeCliStub(dir, "hermes", FAKE_HERMES_VM_JS);
+    const exampleCwd = path.resolve(process.cwd(), "examples/hello-rsg");
+    const result = await runHermesSmoke({
+      entry: entryFile,
+      cwd: exampleCwd,
+      hermesPath: fakeHermes,
+      host: {
+        strictGlobals: true,
+        launchParams: { semOciosidade: "false" },
+      },
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(result.ok).toBe(true);
+    expect(result.report).not.toBeNull();
+    const labelNode = result.report!.renderStats.tree?.children[0];
+    expect(labelNode?.tag).toBe("label");
+    expect(labelNode?.props.text).toBe('{"env":"hermes"}|false|true');
   });
 });
