@@ -437,15 +437,44 @@ const SG_CLASS_MAP: Record<string, string> = {
   vector2dFieldInterpolator: "Vector2DFieldInterpolator",
   colorFieldInterpolator: "ColorFieldInterpolator",
   rsgPalette: "RSGPalette",
+  dialog: "Dialog",
   standardDialog: "StandardDialog",
   standardDialogExt: "StandardDialogExt",
+  standardMessageDialog: "StandardMessageDialog",
   standardMessageDialogExt: "StandardMessageDialogExt",
   standardKeyboardDialog: "StandardKeyboardDialog",
   standardKeyboardDialogExt: "StandardKeyboardDialogExt",
+  standardPinPadDialog: "StandardPinPadDialog",
   standardPinPadDialogExt: "StandardPinPadDialogExt",
+  standardProgressDialog: "StandardProgressDialog",
   standardProgressDialogExt: "StandardProgressDialogExt",
+  stdDlgTitleArea: "StdDlgTitleArea",
+  stdDlgContentArea: "StdDlgContentArea",
+  stdDlgButtonArea: "StdDlgButtonArea",
+  stdDlgSideCardArea: "StdDlgSideCardArea",
+  stdDlgButton: "StdDlgButton",
+  stdDlgItemGroup: "StdDlgItemGroup",
+  stdDlgActionCardItem: "StdDlgActionCardItem",
+  stdDlgBulletTextItem: "StdDlgBulletTextItem",
+  stdDlgDeterminateProgressItem: "StdDlgDeterminateProgressItem",
+  stdDlgGraphicItem: "StdDlgGraphicItem",
+  stdDlgMultiStyleTextItem: "StdDlgMultiStyleTextItem",
+  stdDlgKeyboardItem: "StdDlgKeyboardItem",
+  stdDlgProgressItem: "StdDlgProgressItem",
+  stdDlgTextItem: "StdDlgTextItem",
+  stdDlgCustomItem: "StdDlgCustomItem",
   "modal-dialog": "ModalDialog",
   modal: "ModalDialog",
+  dynamicKeyboard: "DynamicKeyboard",
+  keyboardExt: "KeyboardExt",
+  dynamicMiniKeyboard: "DynamicMiniKeyboard",
+  miniKeyboardExt: "MiniKeyboardExt",
+  dynamicPinPad: "DynamicPinPad",
+  pinPadExt: "PinPadExt",
+  dynamicKeyGrid: "DynamicKeyGrid",
+  keyGridExt: "KeyGridExt",
+  customKeyboard: "CustomKeyboard",
+  voiceTextEditBox: "VoiceTextEditBox",
   "key-handler": "key-handler",
   keyHandler: "key-handler",
   focusable: "focusable",
@@ -1180,14 +1209,42 @@ function buildMediaPlayerSnapshot(
         ? mediaNode.props.duration
         : 0;
 
+  const streamInfo = mediaNode.runtimeFields?.streamInfo as
+    | { measuredBitrate?: number; streamBitrate?: number }
+    | undefined;
+  const bandwidthBps =
+    typeof streamInfo?.measuredBitrate === "number" && streamInfo.measuredBitrate > 0
+      ? Math.round(streamInfo.measuredBitrate)
+      : typeof streamInfo?.streamBitrate === "number" && streamInfo.streamBitrate > 0
+        ? Math.round(streamInfo.streamBitrate)
+        : 0;
+  const currentSubtitleTrack =
+    typeof mediaNode.runtimeFields?.currentSubtitleTrack === "string"
+      ? mediaNode.runtimeFields.currentSubtitleTrack
+      : "";
+  const audioFmt =
+    typeof mediaNode.runtimeFields?.audioFormat === "string" &&
+    mediaNode.runtimeFields.audioFormat
+      ? mediaNode.runtimeFields.audioFormat
+      : active
+        ? "aac"
+        : "none";
+  const contentProp = mediaNode.props.content as { props?: Record<string, unknown> } | undefined;
+  const isLive = contentProp?.props?.live === true;
+
   const snapshot: EcpMediaPlayerSnapshot = {
     state,
     error,
-    plugin: { id: app.id, name: app.title, bandwidth: "0 bps" },
+    plugin: { id: app.id, name: app.title, bandwidth: `${bandwidthBps} bps` },
     format: {
-      audio: active ? "aac" : "none",
+      audio: audioFmt,
       video: active && isVideo ? "h264" : "none",
-      captions: "none",
+      captions:
+        active && currentSubtitleTrack
+          ? currentSubtitleTrack.startsWith("eia608")
+            ? "608_708"
+            : "webvtt"
+          : "none",
       drm: "none",
     },
   };
@@ -1195,7 +1252,7 @@ function buildMediaPlayerSnapshot(
   if (active) {
     snapshot.positionMs = Math.max(0, Math.round(posSec * 1000));
     snapshot.durationMs = Math.max(0, Math.round(durSec * 1000));
-    snapshot.isLive = false;
+    snapshot.isLive = isLive;
   }
 
   return snapshot;

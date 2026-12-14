@@ -1,4 +1,14 @@
-import { Group, Label, Rectangle } from "@roku-sdk/components";
+import {
+  CustomKeyboard,
+  Dialog,
+  DynamicKeyGrid,
+  Group,
+  Label,
+  Rectangle,
+  StandardPinPadDialog,
+  StandardProgressDialog,
+} from "@roku-sdk/components";
+import { PhonePadCustomKDF, WifiCustomKDF } from "@roku-sdk/components/kdfs";
 import {
   defineFlexGrid,
   fixedFocusStrategy,
@@ -259,6 +269,115 @@ describe("Ecosystem verification: @roku-sdk/flex-grid & @roku-sdk/slideshow", ()
     bridge.dispatchKey(RemoteKey.Select, false);
     await mounted.awaitTransaction();
     expect(onSelect).toHaveBeenCalledWith(1, slides[1]);
+
+    mounted.dispose();
+  });
+
+  it("mounts @roku-sdk/components keyboards, KDF imports, StandardPinPadDialog, StandardProgressDialog, and legacy Dialog", async () => {
+    expect(typeof PhonePadCustomKDF).toBe("string");
+    expect(typeof WifiCustomKDF).toBe("string");
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const keyEvents: string[] = [];
+    const pinValues: string[] = [];
+    const [showPinDlg, setShowPinDlg] = createSignal(false);
+    const [showProgressDlg, setShowProgressDlg] = createSignal(false);
+    const [showLegacyDlg, setShowLegacyDlg] = createSignal(false);
+    const [progressClose, setProgressClose] = createSignal(false);
+    let legacySelected = -1;
+
+    const mounted = mountRsgApp(
+      () => (
+        <Group>
+          <DynamicKeyGrid
+            id="ecoKeyGrid"
+            gainFocus={true}
+            keyDefinitionUri={PhonePadCustomKDF}
+            mode="phone"
+            horizWrap={true}
+            onKeySelected={(k) => keyEvents.push(k)}
+          />
+          <CustomKeyboard
+            id="ecoCustomKb"
+            keyDefinitionUri={WifiCustomKDF}
+            mode="ABC123Lower"
+            initText="hi"
+          />
+          {showPinDlg() ? (
+            <StandardPinPadDialog
+              title="PIN"
+              pin=""
+              buttons={["OK"]}
+              onPin={(p) => pinValues.push(p)}
+              onWasClosed={() => setShowPinDlg(false)}
+            />
+          ) : null}
+          {showProgressDlg() ? (
+            <StandardProgressDialog
+              title="Loading"
+              message="Working..."
+              close={progressClose()}
+              onWasClosed={() => setShowProgressDlg(false)}
+            />
+          ) : null}
+          {showLegacyDlg() ? (
+            <Dialog
+              title="Legacy"
+              message="Confirm?"
+              buttons={["Yes", "No"]}
+              close={false}
+              onButtonSelected={(idx) => {
+                legacySelected = idx;
+                setShowLegacyDlg(false);
+              }}
+            />
+          ) : null}
+        </Group>
+      ),
+      { container }
+    );
+    await mounted.awaitTransaction();
+
+    // PhonePadCustomKDF loaded via @rsg-web/vite-plugin KDF transform -> 495x350 grid.
+    expect(mounted.host.findNodeById("ecoKeyGrid")?.layoutBounds).toEqual({
+      x: 0,
+      y: 0,
+      width: 495,
+      height: 350,
+    });
+    mounted.host.dispatchRemoteKey("OK", true);
+    mounted.host.dispatchRemoteKey("left", true);
+    mounted.host.dispatchRemoteKey("OK", true);
+    expect(keyEvents).toEqual(["1", "3"]);
+
+    // StandardPinPadDialog via official @roku-sdk/components wrapper.
+    setShowPinDlg(true);
+    await mounted.awaitTransaction();
+    expect(mounted.isModalOpen()).toBe(true);
+    mounted.host.dispatchRemoteKey("OK", true);
+    mounted.host.dispatchRemoteKey("back", true);
+    await mounted.awaitTransaction();
+    expect(pinValues).toEqual(["1"]);
+    expect(mounted.isModalOpen()).toBe(false);
+
+    // StandardProgressDialog ignores Back, closes on close=true.
+    setShowProgressDlg(true);
+    await mounted.awaitTransaction();
+    mounted.host.dispatchRemoteKey("back", true);
+    expect(mounted.isModalOpen()).toBe(true);
+    setProgressClose(true);
+    await mounted.awaitTransaction();
+    expect(mounted.isModalOpen()).toBe(false);
+
+    // Legacy Dialog selection.
+    setShowLegacyDlg(true);
+    await mounted.awaitTransaction();
+    mounted.host.dispatchRemoteKey("down", true);
+    mounted.host.dispatchRemoteKey("OK", true);
+    await mounted.awaitTransaction();
+    expect(legacySelected).toBe(1);
+    expect(mounted.isModalOpen()).toBe(false);
 
     mounted.dispose();
   });

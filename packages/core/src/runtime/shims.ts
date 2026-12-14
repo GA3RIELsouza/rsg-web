@@ -120,6 +120,8 @@ export interface RuntimeShimOptions {
 }
 
 const DEFAULT_REGISTRY_PREFIX = "rsg-web:registry:";
+const memoryStorageByPrefix = new Map<string, Map<string, string>>();
+let activeRegistryPrefix = DEFAULT_REGISTRY_PREFIX;
 
 export const LOG_LEVEL = {
   TRACE: 0,
@@ -203,7 +205,11 @@ function createStorageAdapter(prefix: string): {
     // Fall back to in-memory storage when localStorage is unavailable or restricted.
   }
 
-  const memory = new Map<string, string>();
+  let memory = memoryStorageByPrefix.get(prefix);
+  if (!memory) {
+    memory = new Map<string, string>();
+    memoryStorageByPrefix.set(prefix, memory);
+  }
   return {
     getItem: (key) => memory.get(key) ?? null,
     setItem: (key, value) => {
@@ -447,6 +453,7 @@ function createAppInfoShim(
 
 let inputEventHandler: ((params: InputParams) => void) | null = null;
 let voiceInputEventHandler: ((params: VoiceInputParams) => void) | null = null;
+const voiceInputSubscribers = new Set<(params: VoiceInputParams) => boolean | void>();
 let lastVoiceInputStatus: { id: number; status: VoiceHandledStatus } | null = null;
 let launchParamsHandler: ((params: LaunchParams) => void) | null = null;
 let currentLaunchParams: LaunchParams = {};
@@ -567,7 +574,9 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
 
   const startedAtMs = Date.now();
   const features = options.features ?? {};
-  const registry = createRegistryShim(options.registryPrefix ?? DEFAULT_REGISTRY_PREFIX);
+  const registryPrefix = options.registryPrefix ?? DEFAULT_REGISTRY_PREFIX;
+  activeRegistryPrefix = registryPrefix;
+  const registry = createRegistryShim(registryPrefix);
   const deviceInfo = createDeviceInfoShim(options.deviceInfo);
   activeDeviceInfo = deviceInfo;
   const appInfo = createAppInfoShim(options.appInfo, options.manifest);
@@ -759,6 +768,42 @@ export function getRuntimeRegistry(): Registry | null {
   }
 }
 
+export function clearRuntimeRegistry(prefix?: string): void {
+  const prefixesToClear = new Set<string>(
+    prefix ? [prefix] : [activeRegistryPrefix, DEFAULT_REGISTRY_PREFIX]
+  );
+
+  if (activeRegistry && (!prefix || prefix === activeRegistryPrefix)) {
+    try {
+      for (const section of activeRegistry.getSectionList()) {
+        activeRegistry.delete(section.name);
+      }
+    } catch {
+      // Fall through to raw storage cleanup if a custom Registry mock throws.
+    }
+  }
+
+  for (const targetPrefix of prefixesToClear) {
+    memoryStorageByPrefix.get(targetPrefix)?.clear();
+    try {
+      if (typeof globalThis.localStorage !== "undefined") {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < globalThis.localStorage.length; i++) {
+          const k = globalThis.localStorage.key(i);
+          if (k && k.startsWith(targetPrefix)) {
+            keysToRemove.push(k);
+          }
+        }
+        for (const k of keysToRemove) {
+          globalThis.localStorage.removeItem(k);
+        }
+      }
+    } catch {
+      // Ignore restricted or unavailable localStorage environments.
+    }
+  }
+}
+
 export function updateRuntimeDeviceInfo(overrides: Partial<DeviceInfo>): RuntimeDeviceInfo {
   ensureRuntimeShims();
   if (!activeDeviceInfo) {
@@ -807,12 +852,31 @@ export function dispatchRuntimeInput(params: InputParams): boolean {
   return true;
 }
 
+export function subscribeRuntimeVoiceInput(
+  listener: (params: VoiceInputParams) => boolean | void
+): () => void {
+  voiceInputSubscribers.add(listener);
+  return () => {
+    voiceInputSubscribers.delete(listener);
+  };
+}
+
 export function dispatchRuntimeVoiceInput(params: VoiceInputParams): boolean {
-  if (!voiceInputEventHandler) {
-    return false;
+  let handled = false;
+  if (voiceInputEventHandler) {
+    voiceInputEventHandler({ ...params });
+    handled = true;
   }
-  voiceInputEventHandler({ ...params });
-  return true;
+  for (const subscriber of voiceInputSubscribers) {
+    try {
+      if (subscriber({ ...params }) === true) {
+        handled = true;
+      }
+    } catch {
+      // Keep voice input observers isolated.
+    }
+  }
+  return handled;
 }
 
 export function getLastVoiceInputStatus(): { id: number; status: VoiceHandledStatus } | null {

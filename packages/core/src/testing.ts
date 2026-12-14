@@ -1,24 +1,87 @@
 import "./runtime/autoInstall";
 
-import type { DomNode, RemoteKeyEvent, RemoteKeyName } from "@roku-sdk/interfaces";
+import type {
+  AppBeaconName,
+  DomNode,
+  Registry,
+  RemoteKeyEvent,
+  RemoteKeyName,
+  SuspendOrResumeReason,
+} from "@roku-sdk/interfaces";
 import type { JSX } from "@roku-sdk/solid";
 import { createSignal, type Accessor, type Setter } from "solid-js";
 
+import type { AudioTestHandle } from "./audio";
 import {
   mountRsgApp,
   type MountedRsgApp,
   type MountHudOptions,
   type MountRsgAppOptions,
 } from "./bootstrap";
-import type { ChannelStoreController } from "./channelStore";
+import type { ChannelStoreController, ChannelStoreFixtures } from "./channelStore";
 import type { DevHudHandle } from "./hud";
 import {
   createKeyboardFocusBridge,
   type KeyboardFocusBridge,
 } from "./input/focusBridge";
 import type { HostNode } from "./nodes";
-import type { StageHandle } from "./stage";
+import {
+  clearRecordedBeacons,
+  clearRuntimeRegistry,
+  clearSpeechLog,
+  dispatchRuntimeInternetStatus,
+  dispatchRuntimeLinkStatus,
+  dispatchRuntimeLowGeneralMemory,
+  dispatchRuntimeMemoryWarning,
+  dispatchRuntimeResume,
+  dispatchRuntimeScreensaverExited,
+  dispatchRuntimeSuspend,
+  ensureRuntimeShims,
+  getRecordedBeacons,
+  getRuntimeLifecycleState,
+  getRuntimeRegistry,
+  getSpeechLog,
+  installRuntimeShims,
+  MEMORY_LEVEL,
+  updateRuntimeResolution,
+  type RuntimeLifecycleState,
+  type SignalBeaconRecord,
+  type SpeechLogEntry,
+} from "./runtime/shims";
+import {
+  DEFAULT_STAGE_HEIGHT,
+  DEFAULT_STAGE_WIDTH,
+  type StageHandle,
+} from "./stage";
+import {
+  getActiveFakeClock,
+  installFakeClock,
+  restoreFakeClock,
+  type AdvanceClockOptions,
+  type FakeClockHandle,
+  type FakeClockOptions,
+  type RunAllTimersAndFramesOptions,
+} from "./testingClock";
 import type { DomTreeHost } from "./treeApi";
+import type { VideoTestHandle } from "./video";
+
+export {
+  clearRecordedBeacons,
+  clearSpeechLog,
+  getActiveFakeClock,
+  getRecordedBeacons,
+  getRuntimeLifecycleState as getLifecycleState,
+  getSpeechLog,
+  installFakeClock,
+  restoreFakeClock,
+  type AdvanceClockOptions,
+  type FakeClockHandle,
+  type FakeClockOptions,
+  type RunAllTimersAndFramesOptions,
+  type RuntimeLifecycleState,
+  type SignalBeaconRecord,
+  type SpeechLogEntry,
+};
 
 export interface RenderRsgContext {
   keyEvent: Accessor<RemoteKeyEvent | null>;
@@ -75,6 +138,102 @@ export interface WaitForTransactionOptions {
   ticks?: number;
 }
 
+export interface WaitForOptions {
+  /** Maximum time in ms to wait before rejecting (default: `1000`). */
+  timeout?: number;
+  /** Polling interval in ms between retry checks (default: `20`). */
+  interval?: number;
+  /** Optional root (`RenderRsgResult`, `MountedRsgApp`, or `ParentNode`) observed for DOM mutations and flushed for pending transactions. */
+  target?: RsgQueryRoot;
+  /** Customize the error thrown when `waitFor` times out. */
+  onTimeout?: (error: Error) => Error;
+}
+
+export interface WaitForElementToBeRemovedOptions extends WaitForOptions {
+  /** Treat RSG elements hidden via `visible={false}` as removed (default: `true`). Set `false` to require DOM disconnection. */
+  treatHiddenAsRemoved?: boolean;
+}
+
+export interface AdvanceFramesOptions {
+  /** Frame step in ms (default: active clock's `frameIntervalMs` or `1000 / 60`). */
+  frameIntervalMs?: number;
+  /** Optional mounted RSG view/app whose pending SceneGraph transaction will be awaited after advancement. */
+  target?: RenderRsgResult | MountedRsgApp;
+}
+
+export interface CleanupRsgOptions {
+  /** Clear all `Registry` (`localStorage` + in-memory) sections/keys (default: `true`). */
+  resetRegistry?: boolean;
+  /** Reinstall fresh default runtime singletons via `installRuntimeShims()` (default: `true`). */
+  resetSingletons?: boolean;
+  /** Restore any fake clock installed via `installFakeClock()` (default: `true`). */
+  restoreClock?: boolean;
+}
+
+export type RegistrySeedData = Record<string, Record<string, string | null | undefined>>;
+
+export interface SeedRegistryOptions {
+  /** Clear existing Registry entries before writing `sections` (default: `false`). */
+  clear?: boolean;
+}
+
+export type ChannelStoreMockTarget =
+  | RenderRsgResult
+  | MountedRsgApp
+  | DomTreeHost
+  | ChannelStoreController;
+
+export interface TriggerLifecycleSuspendOptions {
+  /** Suspend reason (default: `"home"`). */
+  reason?: SuspendOrResumeReason;
+  /** Optional mounted RSG view/app whose pending transaction will be awaited after dispatch. */
+  target?: RenderRsgResult | MountedRsgApp;
+}
+
+export interface TriggerLifecycleResumeOptions {
+  /** Resume reason (defaults to the last suspend reason or `"home"`). */
+  reason?: SuspendOrResumeReason;
+  /** Extra launchParams merged into `ResumeParams.launchParams`. */
+  launchParams?: Record<string, string>;
+  /** Optional mounted RSG view/app whose pending transaction will be awaited after dispatch. */
+  target?: RenderRsgResult | MountedRsgApp;
+}
+
+export interface TriggerLifecycleResult {
+  /** Whether an application lifecycle handler was registered and invoked. */
+  handled: boolean;
+  /** Current lifecycle state after dispatch. */
+  state: RuntimeLifecycleState;
+}
+
+export type MemoryLevelInput = number | "low" | "normal" | "critical";
+
+export type DeviceTestEvent =
+  | { type: "linkStatus"; connected: boolean }
+  | { type: "internetStatus"; connected: boolean }
+  | { type: "network"; online?: boolean; linkStatus?: boolean; internetStatus?: boolean }
+  | { type: "lowGeneralMemory"; level: MemoryLevelInput }
+  | { type: "memoryWarning"; memoryUsagePercent: number }
+  | { type: "screensaverExited"; exited?: boolean }
+  | { type: "resolution"; width: number; height: number };
+
+export interface DispatchDeviceEventOptions {
+  /** Optional mounted RSG view/app whose pending transaction will be awaited after dispatch. */
+  target?: RenderRsgResult | MountedRsgApp;
+}
+
+export interface ExpectBeaconOptions {
+  /** Assert an exact emission count for the beacon name. */
+  times?: number;
+}
+
+export interface GetAudioGuideUtterancesOptions {
+  /** Include `TextToSpeech` entries in addition to `AudioGuide` (default: `false`). */
+  includeTextToSpeech?: boolean;
+  /** Include `"silence"` and `"flush"` entries in addition to `"say"` utterances (default: `false`). */
+  includeControlEvents?: boolean;
+}
+
 export type RsgQueryRoot = RenderRsgResult | MountedRsgApp | ParentNode;
 
 export interface RenderRsgResult {
@@ -83,6 +242,8 @@ export interface RenderRsgResult {
   stage: StageHandle;
   host: DomTreeHost;
   channelStore: ChannelStoreController;
+  getVideo: (id?: string) => VideoTestHandle | null;
+  getAudio: (id?: string) => AudioTestHandle | null;
   focusBridge: KeyboardFocusBridge;
   hud?: DevHudHandle;
   keyEvent: Accessor<RemoteKeyEvent | null>;
@@ -114,6 +275,8 @@ const TEXT_NODE_SELECTOR = [
 
 const MAX_DIAGNOSTIC_ITEMS = 25;
 const activeUnmounts = new Set<() => void>();
+const activeViews = new Set<RenderRsgResult>();
+let pendingChannelStoreFixtures: ChannelStoreFixtures | null = null;
 
 function isRenderRsgResult(value: unknown): value is RenderRsgResult {
   return (
@@ -131,6 +294,24 @@ function isMountedRsgApp(value: unknown): value is MountedRsgApp {
     "stage" in (value as Record<string, unknown>) &&
     "host" in (value as Record<string, unknown>) &&
     "awaitTransaction" in (value as Record<string, unknown>)
+  );
+}
+
+function isDomTreeHost(value: unknown): value is DomTreeHost {
+  return (
+    Boolean(value) &&
+    typeof value === "object" &&
+    "channelStore" in (value as Record<string, unknown>) &&
+    "treeManipulationApi" in (value as Record<string, unknown>)
+  );
+}
+
+function isChannelStoreController(value: unknown): value is ChannelStoreController {
+  return (
+    Boolean(value) &&
+    typeof value === "object" &&
+    "setFixtures" in (value as Record<string, unknown>) &&
+    "getHistory" in (value as Record<string, unknown>)
   );
 }
 
@@ -233,7 +414,8 @@ function formatDiagnosticList(items: string[]): string {
     return "(none)";
   }
   const shown = items.slice(0, MAX_DIAGNOSTIC_ITEMS).map((item) => JSON.stringify(item));
-  const extra = items.length > MAX_DIAGNOSTIC_ITEMS ? ` ... (+${items.length - MAX_DIAGNOSTIC_ITEMS} more)` : "";
+  const extra =
+    items.length > MAX_DIAGNOSTIC_ITEMS ? ` ... (+${items.length - MAX_DIAGNOSTIC_ITEMS} more)` : "";
   return `${shown.join(", ")}${extra}`;
 }
 
@@ -249,6 +431,22 @@ function findDeepestFocusedNode(node: HostNode): HostNode | null {
     }
   }
   return node.focused ? node : null;
+}
+
+async function flushTargetOrActiveViews(
+  target?: RenderRsgResult | MountedRsgApp
+): Promise<void> {
+  if (target) {
+    await waitForTransaction(target);
+    return;
+  }
+  if (activeViews.size === 0) {
+    await Promise.resolve();
+    return;
+  }
+  for (const view of Array.from(activeViews)) {
+    await view.waitForTransaction();
+  }
 }
 
 export function queryByRsgId(root: RsgQueryRoot, id: string): HTMLElement | null {
@@ -366,6 +564,503 @@ export async function waitForTransaction(
   }
 }
 
+// ─── Async & Timing Utilities ───────────────────────────────────────────────
+
+function toError(err: unknown): Error {
+  return err instanceof Error ? err : new Error(String(err));
+}
+
+export async function waitFor<T>(
+  callback: () => T | Promise<T>,
+  options: WaitForOptions = {}
+): Promise<T> {
+  const timeout =
+    typeof options.timeout === "number" && Number.isFinite(options.timeout) && options.timeout >= 0
+      ? options.timeout
+      : 1000;
+  const interval =
+    typeof options.interval === "number" && Number.isFinite(options.interval) && options.interval > 0
+      ? options.interval
+      : 20;
+  const target = options.target;
+  const rsgTarget =
+    isRenderRsgResult(target) || isMountedRsgApp(target) ? target : undefined;
+
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    let inFlight = false;
+    let recheckQueued = false;
+    let lastError: Error | undefined;
+    let observer: MutationObserver | null = null;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
+    let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = () => {
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+      if (pollTimer !== null) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+      if (timeoutTimer !== null) {
+        clearTimeout(timeoutTimer);
+        timeoutTimer = null;
+      }
+    };
+
+    const succeed = (value: T) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+
+    const fail = (err: Error) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      reject(options.onTimeout ? options.onTimeout(err) : err);
+    };
+
+    const schedulePoll = () => {
+      if (settled || pollTimer !== null) {
+        return;
+      }
+      pollTimer = setTimeout(() => {
+        pollTimer = null;
+        void runCheck();
+      }, interval);
+    };
+
+    const runCheck = async () => {
+      if (settled) {
+        return;
+      }
+      if (inFlight) {
+        recheckQueued = true;
+        return;
+      }
+      inFlight = true;
+      try {
+        if (rsgTarget) {
+          await waitForTransaction(rsgTarget);
+        }
+        const result = await callback();
+        succeed(result);
+        return;
+      } catch (err) {
+        lastError = toError(err);
+      } finally {
+        inFlight = false;
+      }
+
+      if (settled) {
+        return;
+      }
+      if (recheckQueued) {
+        recheckQueued = false;
+        queueMicrotask(() => {
+          void runCheck();
+        });
+        return;
+      }
+      schedulePoll();
+    };
+
+    timeoutTimer = setTimeout(() => {
+      const baseError = lastError ?? new Error(`Timed out in waitFor after ${timeout}ms.`);
+      fail(baseError);
+    }, timeout);
+
+    if (typeof MutationObserver !== "undefined") {
+      const observeRoot: Node | null = target
+        ? resolveQueryRoot(target)
+        : typeof document !== "undefined"
+          ? document.body ?? document.documentElement
+          : null;
+      if (observeRoot) {
+        try {
+          observer = new MutationObserver(() => {
+            if (!settled) {
+              queueMicrotask(() => {
+                void runCheck();
+              });
+            }
+          });
+          observer.observe(observeRoot, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            characterData: true,
+          });
+        } catch {
+          observer = null;
+        }
+      }
+    }
+
+    // Run immediately; if it fails before a pending microtask/transaction settles, schedule one microtask recheck.
+    void runCheck().then(() => {
+      if (!settled) {
+        queueMicrotask(() => {
+          void runCheck();
+        });
+      }
+    });
+  });
+}
+
+type RemovableElementInput =
+  | Element
+  | null
+  | undefined
+  | ReadonlyArray<Element | null | undefined>;
+
+function normalizeElements(value: RemovableElementInput): Element[] {
+  if (!value) {
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return value.filter((item): item is Element => Boolean(item));
+  }
+  return [value as Element];
+}
+
+function isElementRemoved(el: Element, treatHiddenAsRemoved: boolean): boolean {
+  if (!el.isConnected) {
+    return true;
+  }
+  if (treatHiddenAsRemoved && typeof HTMLElement !== "undefined" && el instanceof HTMLElement) {
+    return isHiddenRsgElement(el);
+  }
+  return false;
+}
+
+export async function waitForElementToBeRemoved<T extends RemovableElementInput>(
+  callback: T | (() => T),
+  options: WaitForElementToBeRemovedOptions = {}
+): Promise<void> {
+  const { treatHiddenAsRemoved = true, ...waitOptions } = options;
+  const isFn = typeof callback === "function";
+
+  const initialRaw = isFn ? (callback as () => T)() : callback;
+  const initialElements = normalizeElements(initialRaw);
+  const hasPresentInitial = initialElements.some(
+    (el) => !isElementRemoved(el, treatHiddenAsRemoved)
+  );
+  if (!hasPresentInitial) {
+    throw new Error(
+      "The element(s) given to waitForElementToBeRemoved are already removed. Ensure the element exists before waiting for removal."
+    );
+  }
+
+  await waitFor(() => {
+    if (isFn) {
+      let currentRaw: T;
+      try {
+        currentRaw = (callback as () => T)();
+      } catch {
+        // Getter threw (e.g. `() => view.findByText("Loading")`), meaning the element is gone.
+        return;
+      }
+      const currentElements = normalizeElements(currentRaw);
+      const stillPresent = currentElements.some(
+        (el) => !isElementRemoved(el, treatHiddenAsRemoved)
+      );
+      if (stillPresent) {
+        throw new Error(
+          "Timed out in waitForElementToBeRemoved: element(s) are still present in the document."
+        );
+      }
+      return;
+    }
+
+    const stillPresent = initialElements.some(
+      (el) => !isElementRemoved(el, treatHiddenAsRemoved)
+    );
+    if (stillPresent) {
+      throw new Error(
+        "Timed out in waitForElementToBeRemoved: element(s) are still present in the document."
+      );
+    }
+  }, waitOptions);
+}
+
+export async function advanceAnimationFrames(
+  frames = 1,
+  options: AdvanceFramesOptions = {}
+): Promise<void> {
+  const count = Math.trunc(frames);
+  if (!Number.isFinite(count) || count < 0) {
+    throw new RangeError(
+      `advanceAnimationFrames requires a non-negative integer frame count (got ${frames}).`
+    );
+  }
+
+  const clock = getActiveFakeClock();
+  if (clock) {
+    await clock.advanceFrames(count, {
+      frameIntervalMs: options.frameIntervalMs,
+      afterAdvance: () => flushTargetOrActiveViews(options.target),
+    });
+    return;
+  }
+
+  const fallbackDelay =
+    typeof options.frameIntervalMs === "number" && options.frameIntervalMs > 0
+      ? options.frameIntervalMs
+      : 1000 / 60;
+
+  for (let i = 0; i < count; i++) {
+    await new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => resolve());
+      } else {
+        setTimeout(() => resolve(), fallbackDelay);
+      }
+    });
+    await Promise.resolve();
+  }
+
+  await flushTargetOrActiveViews(options.target);
+}
+
+export async function advanceTime(
+  ms: number,
+  options: AdvanceFramesOptions = {}
+): Promise<void> {
+  const clock = getActiveFakeClock();
+  if (!clock) {
+    throw new Error(
+      "advanceTime() requires a deterministic fake clock. Call installFakeClock() first (or use vi.useFakeTimers())."
+    );
+  }
+  await clock.advanceTime(ms, {
+    frameIntervalMs: options.frameIntervalMs,
+    afterAdvance: () => flushTargetOrActiveViews(options.target),
+  });
+}
+
+// ─── Scenario & Isolation Helpers ───────────────────────────────────────────
+
+export function clearRegistry(prefix?: string): void {
+  clearRuntimeRegistry(prefix);
+}
+
+export function seedRegistry(
+  sections: RegistrySeedData,
+  options: SeedRegistryOptions = {}
+): Registry {
+  ensureRuntimeShims();
+  if (options.clear === true) {
+    clearRuntimeRegistry();
+  }
+  const registry = getRuntimeRegistry();
+  if (!registry) {
+    throw new Error("Runtime Registry singleton is unavailable.");
+  }
+  for (const [sectionName, entries] of Object.entries(sections)) {
+    const section = registry.create(sectionName);
+    for (const [key, value] of Object.entries(entries)) {
+      if (value === null || value === undefined) {
+        section.delete(key);
+      } else {
+        section.write(key, value);
+      }
+    }
+  }
+  return registry;
+}
+
+export function mockChannelStore(fixtures: Partial<ChannelStoreFixtures>): ChannelStoreFixtures;
+export function mockChannelStore(
+  target: ChannelStoreMockTarget,
+  fixtures: Partial<ChannelStoreFixtures>
+): ChannelStoreController;
+export function mockChannelStore(
+  targetOrFixtures: ChannelStoreMockTarget | Partial<ChannelStoreFixtures>,
+  maybeFixtures?: Partial<ChannelStoreFixtures>
+): ChannelStoreController | ChannelStoreFixtures {
+  if (maybeFixtures !== undefined) {
+    const controller = isRenderRsgResult(targetOrFixtures)
+      ? targetOrFixtures.channelStore
+      : isMountedRsgApp(targetOrFixtures)
+        ? targetOrFixtures.host.channelStore
+        : isDomTreeHost(targetOrFixtures)
+          ? targetOrFixtures.channelStore
+          : isChannelStoreController(targetOrFixtures)
+            ? targetOrFixtures
+            : null;
+    if (!controller) {
+      throw new Error(
+        "mockChannelStore(target, fixtures) requires a RenderRsgResult, MountedRsgApp, DomTreeHost, or ChannelStoreController target."
+      );
+    }
+    controller.setFixtures(maybeFixtures);
+    return controller;
+  }
+
+  const fixtures = targetOrFixtures as Partial<ChannelStoreFixtures>;
+  pendingChannelStoreFixtures = {
+    ...(pendingChannelStoreFixtures ?? {}),
+    ...fixtures,
+  };
+  for (const view of activeViews) {
+    view.channelStore.setFixtures(fixtures);
+  }
+  return { ...pendingChannelStoreFixtures };
+}
+
+export async function triggerLifecycleSuspend(
+  reasonOrOptions?: SuspendOrResumeReason | TriggerLifecycleSuspendOptions
+): Promise<TriggerLifecycleResult> {
+  const options: TriggerLifecycleSuspendOptions =
+    typeof reasonOrOptions === "string"
+      ? { reason: reasonOrOptions }
+      : (reasonOrOptions ?? {});
+  const handled = dispatchRuntimeSuspend(options.reason ?? "home");
+  await flushTargetOrActiveViews(options.target);
+  return {
+    handled,
+    state: getRuntimeLifecycleState(),
+  };
+}
+
+export async function triggerLifecycleResume(
+  reasonOrOptions?: SuspendOrResumeReason | TriggerLifecycleResumeOptions,
+  extraLaunchParams?: Record<string, string>
+): Promise<TriggerLifecycleResult> {
+  const options: TriggerLifecycleResumeOptions =
+    typeof reasonOrOptions === "string"
+      ? { reason: reasonOrOptions, launchParams: extraLaunchParams }
+      : (reasonOrOptions ?? {});
+  const handled = dispatchRuntimeResume(options.reason, options.launchParams);
+  await flushTargetOrActiveViews(options.target);
+  return {
+    handled,
+    state: getRuntimeLifecycleState(),
+  };
+}
+
+function normalizeMemoryLevel(level: MemoryLevelInput): number {
+  if (typeof level === "number") {
+    return level;
+  }
+  switch (level) {
+    case "low":
+      return MEMORY_LEVEL.LOW;
+    case "critical":
+      return MEMORY_LEVEL.CRITICAL;
+    case "normal":
+    default:
+      return MEMORY_LEVEL.NORMAL;
+  }
+}
+
+export async function dispatchDeviceEvent(
+  event: DeviceTestEvent,
+  options: DispatchDeviceEventOptions = {}
+): Promise<boolean> {
+  ensureRuntimeShims();
+  let handled = false;
+
+  switch (event.type) {
+    case "linkStatus":
+      handled = dispatchRuntimeLinkStatus(event.connected);
+      break;
+    case "internetStatus":
+      handled = dispatchRuntimeInternetStatus(event.connected);
+      break;
+    case "network": {
+      const linkVal = event.linkStatus ?? event.online;
+      const inetVal = event.internetStatus ?? event.online;
+      if (typeof linkVal === "boolean") {
+        handled = dispatchRuntimeLinkStatus(linkVal) || handled;
+      }
+      if (typeof inetVal === "boolean") {
+        handled = dispatchRuntimeInternetStatus(inetVal) || handled;
+      }
+      break;
+    }
+    case "lowGeneralMemory":
+      handled = dispatchRuntimeLowGeneralMemory(normalizeMemoryLevel(event.level));
+      break;
+    case "memoryWarning":
+      handled = dispatchRuntimeMemoryWarning({
+        memoryUsagePercent: event.memoryUsagePercent,
+      });
+      break;
+    case "screensaverExited":
+      handled = dispatchRuntimeScreensaverExited(event.exited ?? true);
+      break;
+    case "resolution":
+      updateRuntimeResolution(event.width, event.height);
+      handled = true;
+      break;
+  }
+
+  await flushTargetOrActiveViews(options.target);
+  return handled;
+}
+
+export function expectBeacon(
+  name: AppBeaconName | string,
+  options: ExpectBeaconOptions & { times: 0 }
+): undefined;
+export function expectBeacon(
+  name: AppBeaconName | string,
+  options?: ExpectBeaconOptions
+): SignalBeaconRecord;
+export function expectBeacon(
+  name: AppBeaconName | string,
+  options: ExpectBeaconOptions = {}
+): SignalBeaconRecord | undefined {
+  const all = getRecordedBeacons();
+  const matches = all.filter((entry) => entry.name === name);
+  const recordedNames = all.map((entry) => entry.name);
+
+  if (options.times !== undefined) {
+    if (matches.length !== options.times) {
+      throw new Error(
+        `Expected beacon ${JSON.stringify(name)} to be signaled ${options.times} time(s), but received ${matches.length}. Recorded beacons: ${formatDiagnosticList(recordedNames)}`
+      );
+    }
+    return matches.length > 0 ? matches[matches.length - 1] : undefined;
+  }
+
+  if (matches.length === 0) {
+    throw new Error(
+      `Expected beacon ${JSON.stringify(name)} to have been signaled, but it was not recorded. Recorded beacons: ${formatDiagnosticList(recordedNames)}`
+    );
+  }
+
+  return matches[matches.length - 1];
+}
+
+export function getAudioGuideUtterances(
+  options: GetAudioGuideUtterancesOptions = {}
+): SpeechLogEntry[] {
+  const includeTextToSpeech = options.includeTextToSpeech === true;
+  const includeControlEvents = options.includeControlEvents === true;
+  return getSpeechLog().filter((entry) => {
+    if (!includeTextToSpeech && entry.source !== "audioGuide") {
+      return false;
+    }
+    if (!includeControlEvents && entry.type !== "say") {
+      return false;
+    }
+    return true;
+  });
+}
+
+// ─── Remote Input & Rendering ───────────────────────────────────────────────
+
 export async function pressRemoteKey(
   target: RenderRsgResult | KeyboardFocusBridge,
   key: RemoteKeyName,
@@ -411,6 +1106,7 @@ export async function renderRsg(
     onModalOpenChange: userOnModalOpenChange,
     errorOverlay = false,
     hud: rawHud,
+    channelStore: explicitChannelStore,
     ...restMountOptions
   } = options;
 
@@ -419,10 +1115,15 @@ export async function renderRsg(
   if (!container) {
     if (typeof document === "undefined" || !document.body) {
       throw new Error(
-        "renderRsg requires a DOM environment (e.g. Vitest happy-dom) or an explicit options.container."
+        "renderRsg requires a DOM environment (e.g. Vitest happy-dom or Browser Mode) or an explicit options.container."
       );
     }
     container = document.createElement("div");
+    // Size the auto-created host container to the logical TV stage so real browsers render at 1:1 scale.
+    const stageWidth = restMountOptions.stage?.width ?? DEFAULT_STAGE_WIDTH;
+    const stageHeight = restMountOptions.stage?.height ?? DEFAULT_STAGE_HEIGHT;
+    container.style.width = `${stageWidth}px`;
+    container.style.height = `${stageHeight}px`;
     document.body.appendChild(container);
     ownsContainer = true;
   }
@@ -458,6 +1159,14 @@ export async function renderRsg(
     hudOption = { focusBridge, ...rawHud };
   }
 
+  const mergedChannelStore: ChannelStoreFixtures | undefined =
+    pendingChannelStoreFixtures || explicitChannelStore
+      ? {
+          ...(pendingChannelStoreFixtures ?? {}),
+          ...(explicitChannelStore ?? {}),
+        }
+      : undefined;
+
   const ctx: RenderRsgContext = {
     keyEvent,
     focusActive,
@@ -471,6 +1180,7 @@ export async function renderRsg(
       container,
       errorOverlay,
       hud: hudOption,
+      channelStore: mergedChannelStore,
       onModalOpenChange: (isOpen) => {
         setFocusActive(!isOpen);
         userOnModalOpenChange?.(isOpen);
@@ -484,6 +1194,7 @@ export async function renderRsg(
     throw err;
   }
 
+  let resultRef: RenderRsgResult | undefined;
   let unmounted = false;
   const unmount = () => {
     if (unmounted) {
@@ -491,6 +1202,9 @@ export async function renderRsg(
     }
     unmounted = true;
     activeUnmounts.delete(unmount);
+    if (resultRef) {
+      activeViews.delete(resultRef);
+    }
     focusBridge.detach();
     mounted.dispose();
     if (ownsContainer) {
@@ -513,6 +1227,8 @@ export async function renderRsg(
     stage: mounted.stage,
     host: mounted.host,
     channelStore: mounted.host.channelStore,
+    getVideo: (id?: string) => mounted.host.videoController.getTestHandle(id),
+    getAudio: (id?: string) => mounted.host.audioController.getTestHandle(id),
     focusBridge,
     hud: mounted.hud,
     keyEvent,
@@ -527,17 +1243,58 @@ export async function renderRsg(
     findAllByText: (matcher, textOptions) => findAllByRsgText(result, matcher, textOptions),
     queryAllByText: (matcher, textOptions) => queryAllByRsgText(result, matcher, textOptions),
     waitForTransaction: (waitOptions) => waitForTransaction(result, waitOptions),
-    getFocusedNode: () => mounted.host.getFocusedNode() ?? findDeepestFocusedNode(mounted.host.rootNode),
+    getFocusedNode: () =>
+      mounted.host.getFocusedNode() ?? findDeepestFocusedNode(mounted.host.rootNode),
     unmount,
   };
+
+  resultRef = result;
+  activeViews.add(result);
 
   return result;
 }
 
-export function cleanupRsg(): void {
+export function getVideoTestHandle(
+  target: RenderRsgResult | MountedRsgApp | DomTreeHost,
+  id?: string
+): VideoTestHandle | null {
+  const host = isRenderRsgResult(target)
+    ? target.host
+    : isMountedRsgApp(target)
+      ? target.host
+      : target;
+  return host.videoController.getTestHandle(id);
+}
+
+export function getAudioTestHandle(
+  target: RenderRsgResult | MountedRsgApp | DomTreeHost,
+  id?: string
+): AudioTestHandle | null {
+  const host = isRenderRsgResult(target)
+    ? target.host
+    : isMountedRsgApp(target)
+      ? target.host
+      : target;
+  return host.audioController.getTestHandle(id);
+}
+
+export function cleanupRsg(options: CleanupRsgOptions = {}): void {
   const toUnmount = Array.from(activeUnmounts);
   activeUnmounts.clear();
+  activeViews.clear();
   for (const unmount of toUnmount) {
     unmount();
+  }
+
+  pendingChannelStoreFixtures = null;
+
+  if (options.restoreClock !== false) {
+    restoreFakeClock();
+  }
+  if (options.resetRegistry !== false) {
+    clearRuntimeRegistry();
+  }
+  if (options.resetSingletons !== false) {
+    installRuntimeShims();
   }
 }

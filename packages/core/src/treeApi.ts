@@ -14,7 +14,7 @@ import {
 } from "@roku-sdk/interfaces";
 
 import { createAnimationController } from "./animation";
-import { createAudioController } from "./audio";
+import { createAudioController, type AudioController } from "./audio";
 import {
   cleanupBoundingTracker,
   syncBoundingTracker,
@@ -30,7 +30,7 @@ import {
   createControlsAndPanelsController,
   isControlOrPanelTag,
 } from "./controlsAndPanels";
-import { createDialogManager } from "./dialog";
+import { createDialogManager, isDialogNodeTag } from "./dialog";
 import {
   createDiagnosticsCollector,
   type DiagnosticsCollector,
@@ -43,6 +43,11 @@ import {
   type SceneGraphFocusEngine,
   type SceneGraphKeyDispatchResult,
 } from "./focusEngine";
+import {
+  createKeyboardsController,
+  isKeyboardTag,
+  type KeyboardsController,
+} from "./keyboards";
 import { cleanupLayoutGroup, syncLayoutGroup } from "./layoutGroup";
 import { createListsAndGridsController, isListOrGridTag } from "./listsAndGrids";
 import { cleanupMaskGroup, syncMaskGroup } from "./maskGroup";
@@ -62,7 +67,8 @@ import {
 } from "./nodes";
 import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH } from "./stage";
 import { createTweenController, TWEEN_NODE_TAGS } from "./tweens";
-import { createVideoController } from "./video";
+import { createVideoController, type VideoController } from "./video";
+import type { VideoStreamingAdapter } from "./videoAdapters";
 
 export interface DomTreeHostOptions {
   stage?: HTMLElement;
@@ -73,6 +79,7 @@ export interface DomTreeHostOptions {
   onModalOpenChange?: (isOpen: boolean) => void;
   diagnostics?: DiagnosticsOptions;
   channelStore?: ChannelStoreFixtures;
+  videoAdapters?: VideoStreamingAdapter[];
 }
 
 export interface DomTreeHostStats {
@@ -103,6 +110,8 @@ export interface DomTreeHost {
   getFocusChain: () => HostNode[];
   dispatchRemoteKey: (key: RemoteKeyName, press: boolean) => SceneGraphKeyDispatchResult;
   channelStore: ChannelStoreController;
+  videoController: VideoController;
+  audioController: AudioController;
   diagnostics: DiagnosticsCollector;
   getDiagnostics: () => RuntimeDiagnostic[];
   clearDiagnostics: () => void;
@@ -407,10 +416,13 @@ export function createDomTreeHost(
   const videoController = createVideoController(pkgBaseUrl, dispatchFieldChange, {
     stageWidth,
     stageHeight,
+    adapters: options.videoAdapters,
   });
 
   const dialogManager = createDialogManager({
     stage: stageEl,
+    pkgBaseUrl,
+    stageWidth,
     dispatchFieldChange,
     onModalOpenChange: options.onModalOpenChange,
   });
@@ -501,12 +513,27 @@ export function createDomTreeHost(
     dispatchFieldChange,
   });
 
+  const keyboardsController: KeyboardsController = createKeyboardsController({
+    pkgBaseUrl,
+    stageWidth,
+    defaultFontFamily: options.defaultFontFamily,
+    dispatchFieldChange,
+    markNodeDirty: markDirtyWithDependents,
+    getFocusedNode: () => focusEngineRef?.getFocusedNode() ?? null,
+  });
+
   const focusEngine = createSceneGraphFocusEngine({
     rootNode,
     isModalOpen: () => dialogManager.isModalOpen(),
     markNodeDirty: markDirtyWithDependents,
     dispatchFieldChange,
     onNodeKeyEvent: (node, key, press) => {
+      if (node.tag === "video") {
+        return videoController.handleKeyEvent(node, key, press);
+      }
+      if (isKeyboardTag(node.tag)) {
+        return keyboardsController.handleKeyEvent(node, key, press);
+      }
       if (isListOrGridTag(node.tag)) {
         return listsAndGridsController.handleKeyEvent(node, key, press);
       }
@@ -517,14 +544,18 @@ export function createDomTreeHost(
     },
     onFocusChanged: (prevFocused, nextFocused) => {
       if (prevFocused) {
-        if (isListOrGridTag(prevFocused.tag)) {
+        if (isKeyboardTag(prevFocused.tag)) {
+          keyboardsController.handleFocusChange(prevFocused, false);
+        } else if (isListOrGridTag(prevFocused.tag)) {
           listsAndGridsController.handleFocusChange(prevFocused, false);
         } else if (isControlOrPanelTag(prevFocused.tag)) {
           controlsAndPanelsController.handleFocusChange(prevFocused, false);
         }
       }
       if (nextFocused) {
-        if (isListOrGridTag(nextFocused.tag)) {
+        if (isKeyboardTag(nextFocused.tag)) {
+          keyboardsController.handleFocusChange(nextFocused, true);
+        } else if (isListOrGridTag(nextFocused.tag)) {
           listsAndGridsController.handleFocusChange(nextFocused, true);
         } else if (isControlOrPanelTag(nextFocused.tag)) {
           controlsAndPanelsController.handleFocusChange(nextFocused, true);
@@ -573,6 +604,8 @@ export function createDomTreeHost(
         syncNodeStyles(node, syncContext);
         if (node.tag === "video") {
           videoController.syncVideoNode(node);
+        } else if (isKeyboardTag(node.tag)) {
+          keyboardsController.syncNode(node);
         } else if (isListOrGridTag(node.tag)) {
           listsAndGridsController.syncNode(node);
         } else if (node.tag === "panelSet") {
@@ -664,6 +697,8 @@ export function createDomTreeHost(
     listsAndGridsController.setStageSize(width);
     controlsAndPanelsController.setStageSize(width, height);
     mediaHelpersController.setStageSize(width);
+    keyboardsController.setStageSize(width);
+    dialogManager.setStageSize(width);
   };
 
   const resyncAll = () => {
@@ -695,12 +730,24 @@ export function createDomTreeHost(
       if (propName === "id") {
         diagnostics.updateNodeId(node.ref, typeof value === "string" ? value : undefined);
       }
-      if (isChannelStoreTag(node.tag)) {
+      if (node.tag === "video") {
+        videoController.notifyPropWritten(node, propName, value);
+      } else if (node.tag === "audio") {
+        audioController.notifyPropWritten(node, propName, value);
+      } else if (isChannelStoreTag(node.tag)) {
         channelStore.notifyPropWritten(node, propName, value);
       } else if (isMediaHelperTag(node.tag)) {
         mediaHelpersController.notifyPropWritten(node, propName, value);
       } else if (isControlOrPanelTag(node.tag)) {
         controlsAndPanelsController.notifyPropWritten(node, propName, value);
+      } else if (isKeyboardTag(node.tag)) {
+        keyboardsController.notifyPropWritten(node, propName, value);
+      } else if (
+        isDialogNodeTag(node.tag) ||
+        node.tag === "stdDlgKeyboardItem" ||
+        node.tag === "stdDlgActionCardItem"
+      ) {
+        dialogManager.notifyDialogPropWritten(node, propName, value);
       }
       markDirtyWithDependents(node);
     });
@@ -732,6 +779,8 @@ export function createDomTreeHost(
       controlsAndPanelsController.removeNode(node);
     } else if (isMediaHelperTag(node.tag)) {
       mediaHelpersController.removeNode(node);
+    } else if (isKeyboardTag(node.tag)) {
+      keyboardsController.removeNode(node);
     }
     for (const val of Object.values(node.props)) {
       if (val && typeof val === "object" && "ref" in val) {
@@ -930,7 +979,15 @@ export function createDomTreeHost(
             typeof entries.id === "string" ? entries.id : undefined
           );
         }
-        if (isChannelStoreTag(node.tag)) {
+        if (node.tag === "video") {
+          for (const [k, v] of Object.entries(entries)) {
+            videoController.notifyPropWritten(node, k, v);
+          }
+        } else if (node.tag === "audio") {
+          for (const [k, v] of Object.entries(entries)) {
+            audioController.notifyPropWritten(node, k, v);
+          }
+        } else if (isChannelStoreTag(node.tag)) {
           for (const [k, v] of Object.entries(entries)) {
             channelStore.notifyPropWritten(node, k, v);
           }
@@ -941,6 +998,18 @@ export function createDomTreeHost(
         } else if (isControlOrPanelTag(node.tag)) {
           for (const [k, v] of Object.entries(entries)) {
             controlsAndPanelsController.notifyPropWritten(node, k, v);
+          }
+        } else if (isKeyboardTag(node.tag)) {
+          for (const [k, v] of Object.entries(entries)) {
+            keyboardsController.notifyPropWritten(node, k, v);
+          }
+        } else if (
+          isDialogNodeTag(node.tag) ||
+          node.tag === "stdDlgKeyboardItem" ||
+          node.tag === "stdDlgActionCardItem"
+        ) {
+          for (const [k, v] of Object.entries(entries)) {
+            dialogManager.notifyDialogPropWritten(node, k, v);
           }
         }
         markDirtyWithDependents(node);
@@ -1041,6 +1110,13 @@ export function createDomTreeHost(
     getFocusedNode: () => focusEngine.getFocusedNode(),
     getFocusChain: () => focusEngine.getFocusChain(),
     dispatchRemoteKey: (key, press) => {
+      if (dialogManager.isModalOpen()) {
+        dialogManager.handleRemoteKey(key, press);
+        if (dirtyNodes.size > 0) {
+          flushDirtyNodes();
+        }
+        return { handled: false, blockedByModal: true };
+      }
       const result = focusEngine.dispatchKey(key, press);
       if (dirtyNodes.size > 0) {
         flushDirtyNodes();
@@ -1048,6 +1124,8 @@ export function createDomTreeHost(
       return result;
     },
     channelStore,
+    videoController,
+    audioController,
     diagnostics,
     getDiagnostics: () => diagnostics.getDiagnostics(),
     clearDiagnostics: () => diagnostics.clear(),
@@ -1067,6 +1145,7 @@ export function createDomTreeHost(
       listsAndGridsController.dispose();
       controlsAndPanelsController.dispose();
       mediaHelpersController.dispose();
+      keyboardsController.dispose();
       for (const node of nodes.values()) {
         cleanupHostNode(node);
         if (node.tag === "layoutGroup") {

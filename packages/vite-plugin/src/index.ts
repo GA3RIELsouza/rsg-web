@@ -129,6 +129,17 @@ export {
   type CorsProxyMiddleware,
   type RsgCorsProxyOptions,
 } from "./proxy.js";
+export {
+  createRsgVitestBrowserConfig,
+  DEFAULT_VITEST_BROWSER_INCLUDE,
+  DEFAULT_VITEST_BROWSER_SETUP_FILES,
+  resolveVitestBrowserViewport,
+  type RsgVitestBrowserConfig,
+  type RsgVitestBrowserInstanceOption,
+  type RsgVitestBrowserOptions,
+  type RsgVitestBrowserResolution,
+  type RsgVitestBrowserViewport,
+} from "./vitestBrowser.js";
 
 export interface RsgWebPluginOptions {
   /** Base directory for resolving static `pkg:/...` imports (defaults to Vite's `publicDir` or `root`). */
@@ -156,9 +167,11 @@ const RESOLVED_VIRTUAL_MANIFEST_ID = "\0rsg-web-manifest";
 const DEFAULT_RSG_PACKAGES = [/[\\/]node_modules[\\/]@roku-sdk[\\/]/];
 const JSX_FILE_RE = /\.[jt]sx(\?.*)?$/;
 const STUB_EXT_RE = /\.(xml|brs)(\?.*)?$/;
+const KDF_EXT_RE = /\.keyboard\.json(\?.*)?$/i;
 const RSG_IMAGE_EXT_RE = /\.(png|jpe?g|webp)$/i;
 const PKG_URI_PREFIX = "pkg:/";
 const RSG_IMAGE_VIRTUAL_PREFIX = "\0rsg-web-image:";
+const RSG_KDF_VIRTUAL_PREFIX = "\0rsg-web-kdf:";
 const SHIMS_SIDE_EFFECT_RE = /^[ \t]*import\s+["']@rsg-web\/core\/shims["']\s*;?[ \t]*$/gm;
 
 // babel-preset-solid prepends `@roku-sdk/solid` helper imports at line 1; keep `@rsg-web/core/shims`
@@ -469,6 +482,17 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
         return `\0rsg-web-stub:${resolved}`;
       }
 
+      if (source.startsWith(RSG_KDF_VIRTUAL_PREFIX)) {
+        return source;
+      }
+
+      if (!source.includes("?") && KDF_EXT_RE.test(source)) {
+        const resolvedPath = importer
+          ? path.resolve(path.dirname(stripQuery(importer)), source)
+          : path.resolve(source);
+        return `${RSG_KDF_VIRTUAL_PREFIX}${resolvedPath}.js`;
+      }
+
       let targetSource = source;
       if (source.startsWith(PKG_URI_PREFIX)) {
         const relPath = source.slice(PKG_URI_PREFIX.length).replace(/^\/+/, "");
@@ -536,6 +560,28 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
         const targetPath = id.slice("\0rsg-web-stub:".length);
         const stem = path.basename(targetPath, path.extname(targetPath));
         return `export default ${JSON.stringify(stem)};\n`;
+      }
+
+      if (id.startsWith(RSG_KDF_VIRTUAL_PREFIX)) {
+        const rawTarget = id.slice(RSG_KDF_VIRTUAL_PREFIX.length);
+        const filePath = rawTarget.endsWith(".js") ? rawTarget.slice(0, -3) : rawTarget;
+        const filename = path.basename(filePath);
+        const uri = `pkg:/components/keyboards/${filename}`;
+        let rawJson = "{}";
+        try {
+          rawJson = fs.readFileSync(filePath, "utf8");
+          JSON.parse(rawJson);
+        } catch {
+          rawJson = "{}";
+        }
+        return [
+          `const kdfUri = ${JSON.stringify(uri)};`,
+          `const kdfData = ${rawJson};`,
+          `globalThis.__rsgWebKdfs = globalThis.__rsgWebKdfs || {};`,
+          `globalThis.__rsgWebKdfs[kdfUri] = kdfData;`,
+          `export default kdfUri;`,
+          "",
+        ].join("\n");
       }
 
       if (id.startsWith(RSG_IMAGE_VIRTUAL_PREFIX)) {

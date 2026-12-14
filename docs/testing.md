@@ -1,9 +1,10 @@
 # Automated Unit & Visual Regression Testing
 
-`rsg-web` supports two fast, deterministic testing layers for RSG 2.0 SolidJS applications:
+`rsg-web` supports three deterministic testing layers for RSG 2.0 SolidJS applications:
 
-1. **Unit & interaction tests** using **Vitest + `happy-dom`** and `@rsg-web/core/testing`.
-2. **1920×1080 golden snapshot visual regression tests** using **Playwright**.
+1. **Fast unit & integration tests** using **Vitest + `happy-dom`** and `@rsg-web/core/testing`.
+2. **Real-browser component & layout tests** using **Vitest Browser Mode (Chromium)** via `createRsgVitestBrowserConfig` — closing `happy-dom` blind spots for true Canvas 2D font metrics, real `getBoundingClientRect` / `<bounding-tracker>` geometry, and real `<Poster>` bitmap decoding.
+3. **1920×1080 golden snapshot visual regression tests** using **Playwright**.
 
 ---
 
@@ -138,17 +139,167 @@ describe("App navigation", () => {
 - Accepts `RenderRsgResult | MountedRsgApp`.
 - Awaits `awaitTransaction()` deterministically instead of arbitrary `setTimeout` sleeps. Pass `{ ticks: 2 }` when a reactive effect triggers a follow-up transaction.
 
-#### `cleanupRsg()`
+#### `cleanupRsg(options?)`
 
-- Disposes all active `renderRsg` mounts, detaches keyboard listeners, and removes auto-created containers. Call it in `afterEach(cleanupRsg)`.
+- Disposes all active `renderRsg` mounts, detaches keyboard listeners, removes auto-created containers, restores any active fake clock (`installFakeClock`), clears global `mockChannelStore` defaults, wipes all `Registry` (`localStorage` + in-memory) sections/keys, and reinstalls fresh default runtime singletons (`DeviceInfo`, `LifecycleAPI`, `SignalBeacon` log, `AudioGuide`/`TextToSpeech` log, `FileSystem`, etc.).
+- Call it in `afterEach(cleanupRsg)` for automatic test-to-test isolation. Pass `{ resetRegistry: false }`, `{ resetSingletons: false }`, or `{ restoreClock: false }` to opt out of individual cleanup steps.
+
+#### Async & Timing Utilities
+
+- **`waitFor(callback, options?)`**: Re-runs `callback` on DOM mutations (`MutationObserver`), microtasks, and polling intervals (`interval`, default `20ms`) until it stops throwing or `timeout` (`1000ms`) expires. Pass `target: view` to automatically await SceneGraph transactions before each check, or `onTimeout` to customize failure errors.
+- **`waitForElementToBeRemoved(targetOrGetter, options?)`**: Waits until an element (or array of elements) is disconnected from the DOM or hidden via RSG `visible={false}` (`treatHiddenAsRemoved: true` by default). Accepts either a static `Element` reference or a getter (`() => view.queryById("spinner")` or `() => view.findByText("Loading")`). Rejects immediately if the element is already absent.
+- **`installFakeClock(options?)` / `restoreFakeClock()` / `advanceTime(ms, options?)` / `advanceAnimationFrames(frames?, options?)`**: Deterministic virtual clock controlling `requestAnimationFrame`, `cancelAnimationFrame`, `performance.now()`, `setTimeout`, `setInterval`, and `Date.now()` in chronological order — ideal for testing `<animation>`, `<sequentialAnimation>`, `<parallelAnimation>`, tweens, and debounced timers with zero wall-clock sleeps. Automatically restored on `cleanupRsg()`.
+
+```tsx
+const clock = installFakeClock({ performanceNow: 0 });
+const view = await renderRsg(() => <AnimatedCard />);
+
+await view.pressKey(RemoteKey.Select);
+await advanceTime(250, { target: view }); // halfway through a 500ms animation
+expect(Number(view.findById("card").style.opacity)).toBeCloseTo(0.5, 2);
+
+await clock.runAllTimersAndFrames({ afterAdvance: () => view.waitForTransaction() });
+expect(Number(view.findById("card").style.opacity)).toBeCloseTo(1, 2);
+```
+
+#### Test Isolation & Scenario Helpers
+
+- **`seedRegistry(sections, options?)` / `clearRegistry(prefix?)`**: Seed `Registry` sections/keys before or after `renderRsg()` (pass `null` as a value to delete a key, or `{ clear: true }` to wipe existing sections first).
+- **`mockChannelStore(fixtures)` / `mockChannelStore(target, fixtures)`**: Configure `<channelStoreExt>` mock catalog, user data, purchases, and order handlers either globally before `renderRsg()` (automatically reset on `cleanupRsg()`) or scoped to a mounted `RenderRsgResult` / `ChannelStoreController`.
+- **`triggerLifecycleSuspend(reasonOrOptions?)` / `triggerLifecycleResume(reasonOrOptions?, extraLaunchParams?)` / `getLifecycleState()`**: Dispatch hardware-validated `LifecycleAPI` suspend/resume events (`"home"` / `"screensaver"`), await SceneGraph transactions, and inspect `{ handled, state }`.
+- **`dispatchDeviceEvent(event, options?)`**: Dispatch `DeviceInfo` and `AppMemoryMonitor` events (`{ type: "network", online: false }`, `{ type: "linkStatus", connected }`, `{ type: "internetStatus", connected }`, `{ type: "lowGeneralMemory", level: "critical" | "low" | "normal" | number }`, `{ type: "memoryWarning", memoryUsagePercent }`, `{ type: "screensaverExited" }`, `{ type: "resolution", width, height }`) and settle transactions.
+- **`getRecordedBeacons()` / `clearRecordedBeacons()` / `expectBeacon(name, options?)`**: Assert `SignalBeacon.signal()` emissions (e.g. `expectBeacon("AppLaunchComplete")` or `expectBeacon("AppDialogInitiate", { times: 2 })`) with clear diagnostics listing all recorded beacons on failure.
+- **`getAudioGuideUtterances(options?)` / `getSpeechLog()` / `clearSpeechLog()`**: Inspect captured CVAA `AudioGuide` spoken utterances (pass `{ includeTextToSpeech: true }` or `{ includeControlEvents: true }` to include `TextToSpeech` or `silence`/`flush` entries).
 
 ### Avoiding Flaky Timers
 
-Always prefer `await waitForTransaction(view)` (or `await pressRemoteKey(view, key)`) after updating signals or dispatching remote keys. Never rely on `setTimeout` to wait for SceneGraph DOM commits.
+Always prefer `await waitForTransaction(view)`, `await waitFor(...)`, or `installFakeClock()` + `advanceTime(...)` / `advanceAnimationFrames(...)` instead of arbitrary real-time `setTimeout` sleeps.
 
 ---
 
-## 3. Playwright 1920×1080 Visual Regression Setup
+## 3. Vitest Browser Mode (Real Chromium)
+
+`happy-dom` is fast for unit and navigation logic, but it does not implement real Canvas 2D text rendering, CSS box layout (`getBoundingClientRect()` returns zeros), or real image decoding (`<img>` bitmaps). Use **Vitest Browser Mode** with `@rsg-web/vite-plugin`'s `createRsgVitestBrowserConfig` preset to run component and layout suites in real headless Chromium.
+
+### Install Provider
+
+```bash
+pnpm add -D @vitest/browser-playwright playwright
+pnpm exec playwright install chromium
+```
+
+### Standalone `vitest.browser.config.ts`
+
+```ts
+import { createRsgVitestBrowserConfig } from "@rsg-web/vite-plugin";
+import { playwright } from "@vitest/browser-playwright";
+import { defineConfig } from "vitest/config";
+
+export default defineConfig(
+  createRsgVitestBrowserConfig({
+    provider: playwright(),
+    // Optional: "1080p" (default 1920x1080) or "720p" (1280x720)
+    resolution: "1080p",
+    // Defaults to ["src/**/*.browser.test.{ts,tsx}", "test/**/*.browser.test.{ts,tsx}"]
+  })
+);
+```
+
+Run it with:
+
+```bash
+pnpm exec vitest run --config vitest.browser.config.ts
+```
+
+What `createRsgVitestBrowserConfig` configures automatically:
+
+- Universal Solid JSX compilation via `rsgWebPlugin()` with `oxc: { jsx: "preserve" }` so Vite 8's dependency scanner does not rewrite RSG JSX to `react/jsx-dev-runtime`.
+- `tsconfig.json` `paths`/`baseUrl` alias mirroring (`loadTsconfigAliases`), browser/dev SolidJS conditions, and singleton deduplication (`solid-js`, `@rsg-web/core`, `@roku-sdk/*`).
+- Native TV viewport (`1920×1080` for `1080p` or `1280×720` for `720p`) instead of Vitest's mobile default, plus `locators.testIdAttribute: "data-rsg-id"` so browser locators query RSG IDs out of the box.
+- `@rsg-web/core/shims` in `setupFiles` and headless Chromium by default (`headless: true`).
+
+### Multi-Project `vitest.config.ts` (Fast `happy-dom` + Real Chromium)
+
+You can also embed `createRsgVitestBrowserConfig` directly inside Vitest's `test.projects` alongside your `happy-dom` suite:
+
+```ts
+import { createRsgVitestBrowserConfig, loadTsconfigAliases, rsgWebPlugin } from "@rsg-web/vite-plugin";
+import { playwright } from "@vitest/browser-playwright";
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  test: {
+    projects: [
+      {
+        plugins: [rsgWebPlugin()],
+        resolve: {
+          alias: loadTsconfigAliases(process.cwd()),
+          conditions: ["development", "browser"],
+        },
+        test: {
+          name: "unit",
+          environment: "happy-dom",
+          setupFiles: ["@rsg-web/core/shims"],
+          include: ["src/**/*.test.{ts,tsx}", "test/**/*.test.{ts,tsx}"],
+          exclude: ["**/*.browser.test.{ts,tsx}"],
+        },
+      },
+      createRsgVitestBrowserConfig({
+        name: "browser",
+        provider: playwright(),
+      }),
+    ],
+  },
+});
+```
+
+### Example Browser Test (`src/Card.browser.test.tsx`)
+
+```tsx
+import { cleanupRsg, renderRsg, waitFor } from "@rsg-web/core/testing";
+import { afterEach, describe, expect, it } from "vitest";
+
+describe("Card real Chromium geometry & poster decoding", () => {
+  afterEach(() => {
+    cleanupRsg();
+  });
+
+  it("measures real getBoundingClientRect() and decodes <poster> bitmaps", async () => {
+    let loadStatus = "none";
+    let bitmapWidth = 0;
+
+    const view = await renderRsg(() => (
+      <bounding-tracker id="card" translation={[100, 60]}>
+        <poster
+          id="art"
+          uri="pkg:/images/hero.png"
+          width={320}
+          height={180}
+          onLoadStatus={(s: string) => {
+            loadStatus = s;
+          }}
+          onBitmapWidth={(w: number) => {
+            bitmapWidth = w;
+          }}
+        />
+      </bounding-tracker>
+    ));
+
+    const rect = view.findById("art").getBoundingClientRect();
+    expect(Math.round(rect.width)).toBe(320);
+    expect(Math.round(rect.height)).toBe(180);
+
+    await waitFor(() => {
+      expect(loadStatus).toBe("ready");
+      expect(bitmapWidth).toBeGreaterThan(0);
+    });
+  });
+});
+```
+
+---
+
+## 4. Playwright 1920×1080 Visual Regression Setup
 
 > **Tip:** `pnpm exec rsg-web init --playwright` scaffolds both `playwright.config.ts` and a starter `tests/visual/stage.spec.ts` automatically.
 

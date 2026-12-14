@@ -1,5 +1,7 @@
 import { RemoteKey, type RemoteKeyEvent, type RemoteKeyName } from "@roku-sdk/interfaces";
 
+import { isTextInputKeyboardTag } from "../keyboards";
+import type { HostNode } from "../nodes";
 import type { SceneGraphKeyDispatchResult } from "../focusEngine";
 
 export type KeyboardBridgeEventSource = "keyboard" | "programmatic";
@@ -22,6 +24,7 @@ export interface KeyboardBridgeEventRecord {
 
 export interface SceneGraphKeyHost {
   isModalOpen: () => boolean;
+  getFocusedNode?: () => HostNode | null;
   dispatchRemoteKey: (key: RemoteKeyName, press: boolean) => SceneGraphKeyDispatchResult;
 }
 
@@ -318,7 +321,28 @@ export function createKeyboardFocusBridge(
         return;
       }
       const event = rawEvent as KeyboardEvent;
-      const mapped = mapKeyboardEvent(event);
+      const activeHost = resolveHost();
+      const focusedNode = activeHost?.getFocusedNode?.() ?? null;
+      const isFocusedTextInput = Boolean(
+        focusedNode && !activeHost?.isModalOpen() && isTextInputKeyboardTag(focusedNode.tag)
+      );
+
+      let mapped: RemoteKeyName | undefined;
+      if (isFocusedTextInput) {
+        if (event.key === "Backspace") {
+          mapped = "Backspace";
+        } else if (
+          event.key.length === 1 &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey
+        ) {
+          mapped = `Lit_${encodeURIComponent(event.key)}`;
+        }
+      }
+      if (!mapped) {
+        mapped = mapKeyboardEvent(event);
+      }
       if (!mapped) {
         return;
       }

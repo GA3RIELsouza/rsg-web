@@ -44,6 +44,10 @@
       "types": "./dist/preview.d.ts",
       "import": "./dist/preview.js"
     },
+    "./vitest": {
+      "types": "./dist/vitestBrowser.d.ts",
+      "import": "./dist/vitestBrowser.js"
+    },
     "./env": {
       "types": "./env.d.ts"
     }

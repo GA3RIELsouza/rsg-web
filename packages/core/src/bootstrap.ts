@@ -32,6 +32,7 @@ import {
 import { createStage, type StageHandle, type StageOptions } from "./stage";
 import { createBrowserTransactionApi } from "./transaction";
 import { createDomTreeHost, type DomTreeHost } from "./treeApi";
+import type { VideoStreamingAdapter } from "./videoAdapters";
 
 export type MountHudOptions = Omit<DevHudOptions, "stage" | "host">;
 
@@ -55,6 +56,8 @@ export interface MountRsgAppOptions {
   diagnostics?: DiagnosticsOptions;
   /** Optional initial `<ChannelStore>` (`<channelStoreExt>`) mock fixtures. */
   channelStore?: ChannelStoreFixtures;
+  /** Optional opt-in non-DRM streaming playback adapters (e.g. `createHlsJsAdapter()`, `createDashJsAdapter()`). */
+  videoAdapters?: VideoStreamingAdapter[];
   /**
    * Wrap the mounted tree in a SolidJS `ErrorBoundary` and render an in-stage error overlay
    * with stack trace + Retry/Reload buttons on render or runtime errors (default: true).
@@ -179,6 +182,7 @@ export function mountRsgApp(
     onModalOpenChange: options.onModalOpenChange,
     diagnostics: options.diagnostics,
     channelStore: options.channelStore,
+    videoAdapters: options.videoAdapters,
   });
 
   const unsubscribeResolution = stage.onResolutionChange((w, h) => {

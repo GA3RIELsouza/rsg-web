@@ -78,6 +78,9 @@ jobs:
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
 
+      - name: Run Vitest Browser Mode suite
+        run: pnpm test:browser
+
       - name: Run visual regression suite
         run: pnpm test:visual
 

@@ -185,34 +185,34 @@ Goal: Implement the remaining SceneGraph visual, list/grid, navigation-panel, an
 - [x] Media & audio helper nodes: `<SoundEffect>` one-shot audio playback controller, plus visual/state support for `bifDisplay`, `trickPlayBar`, and `progressBar`
 - [x] **Mandatory Hardware Validation Gate:** Run side-by-side clean-room showcase scenes on a real Roku TV on the LAN (via ECP `/query/app-ui` + device screenshots) to validate default spacing, scroll/focus animation styles (`rowFocusAnimationStyle`, `vertFocusAnimationStyle`), focus alignment, and item-selection events
 
-## Phase 17 — Native Keyboards, PIN Pads & Complete Dialog Surface _(Requires Real Roku TV on LAN)_
+## Phase 17 — Native Keyboards, PIN Pads & Complete Dialog Surface _(Complete — Hardware-Validated on Roku OS 16.0.4)_
 
 > **HARD PREREQUISITE — Real Roku TV on Network Required:** Do **not** begin implementing or mark this phase complete without a developer-mode Roku TV reachable on the local network to validate D-pad navigation, key submission, voice-input behavior, and dialog event ordering against real firmware widgets (while keeping `rsg-web` visuals clean-room).
 
 Goal: Provide complete clean-room rendering and interactive D-pad/keyboard support for native inline keyboards, PIN pads, voice text boxes, and all `StandardDialog` / legacy `Dialog` variants.
 
-- [ ] Native inline keyboards & text input: `dynamicKeyboard` / `keyboardExt`, `dynamicMiniKeyboard` / `miniKeyboardExt`, `dynamicPinPad` / `pinPadExt`, `dynamicKeyGrid` / `keyGridExt`, `customKeyboard`, and `voiceTextEditBox` (wired to keyboard and `Input` voice-input events)
-- [ ] Complete dialog surface in `dialog.ts`: `standardPinPadDialogExt`, `standardProgressDialogExt`, legacy `dialog`, `stdDlgSideCardArea`, `stdDlgActionCardItem`, `stdDlgGraphicItem`, `stdDlgProgressItem`, `stdDlgDeterminateProgressItem`, `stdDlgKeyboardItem`, and `stdDlgCustomItem`
-- [ ] **Mandatory Hardware Validation Gate:** Verify D-pad focus wrapping, text/PIN submission & backspace/cancel events, `voiceTextEditBox` updates, and `StandardDialog` / `StandardPinPadDialog` / `StandardProgressDialog` / legacy `Dialog` field-change sequencing on a real Roku TV on the LAN
+- [x] Native inline keyboards & text input: `dynamicKeyboard` / `keyboardExt`, `dynamicMiniKeyboard` / `miniKeyboardExt`, `dynamicPinPad` / `pinPadExt`, `dynamicKeyGrid` / `keyGridExt`, `customKeyboard`, and `voiceTextEditBox` (wired to keyboard and `Input` voice-input events)
+- [x] Complete dialog surface in `dialog.ts`: `standardPinPadDialogExt`, `standardProgressDialogExt`, legacy `dialog`, `stdDlgSideCardArea`, `stdDlgActionCardItem`, `stdDlgGraphicItem`, `stdDlgProgressItem`, `stdDlgDeterminateProgressItem`, `stdDlgKeyboardItem`, and `stdDlgCustomItem`
+- [x] **Mandatory Hardware Validation Gate:** Verify D-pad focus wrapping, text/PIN submission & backspace/cancel events, `voiceTextEditBox` updates, and `StandardDialog` / `StandardPinPadDialog` / `StandardProgressDialog` / legacy `Dialog` field-change sequencing on a real Roku TV on the LAN
 
-## Phase 18 — Advanced Non-DRM Media Player & Streaming Test Harness _(Requires Real Roku TV on LAN)_
+## Phase 18 — Advanced Non-DRM Media Player & Streaming Test Harness _(Complete — Hardware-Validated on Roku OS 16.0.4)_
 
 > **HARD PREREQUISITE — Real Roku TV on Network Required:** Do **not** begin implementing or mark this phase complete without a developer-mode Roku TV reachable on the local network to capture ground-truth `<Video>` state transitions, error codes, track metadata, and timed metadata payloads on real non-DRM HLS/DASH streams.
 
 Goal: Make `<Video>` and `<Audio>` deeply testable for production streaming apps without requiring real TV hardware or DRM streams.
 
-- [ ] Extended `<Video>` runtime fields & events: `errorCode`, `errorMsg`, `errorStr`, `bufferingStatus`, `streamingSegment`, `downloadedSegment`, `availableAudioTracks` / `audioTrack`, `availableSubtitleTracks` / `subtitleTrack`, `captionMode`, `timedMetaData` (ID3 / SCTE-35 cues), `streamInfo`, `playbackSpeed` / trick-play (`fwd`/`rev`), `contentIndex` (playlists/content lists), and `clipStart` / `clipEnd`
-- [ ] Programmatic `<Video>` test controller to deterministically inject buffering stalls, stream errors with specific error codes, bitrate/segment changes, track switches, and timed metadata cues without live media servers
-- [ ] Optional opt-in non-DRM HLS (`hls.js`) and MPEG-DASH (`dash.js`) playback adapters for browser preview and Playwright E2E runs
-- [ ] **Mandatory Hardware Validation Gate:** Play non-DRM MP4, HLS, and MPEG-DASH test streams (including multi-audio, captions, playlists, trick-play, and intentional error URLs) on a real Roku TV on the LAN and verify exact field names, payload schemas, and event ordering match `rsg-web`
+- [x] Extended `<Video>` runtime fields & events: `errorCode`, `errorMsg`, `errorStr`, `bufferingStatus`, `streamingSegment`, `downloadedSegment`, `availableAudioTracks` / `audioTrack`, `availableSubtitleTracks` / `subtitleTrack`, `captionMode`, `timedMetaData` (ID3 / SCTE-35 cues), `streamInfo`, `playbackSpeed` / trick-play (`fwd`/`rev`), `contentIndex` (playlists/content lists), and `clipStart` / `clipEnd`
+- [x] Programmatic `<Video>` test controller to deterministically inject buffering stalls, stream errors with specific error codes, bitrate/segment changes, track switches, and timed metadata cues without live media servers
+- [x] Optional opt-in non-DRM HLS (`hls.js`) and MPEG-DASH (`dash.js`) playback adapters for browser preview and Playwright E2E runs
+- [x] **Mandatory Hardware Validation Gate:** Play non-DRM MP4, HLS, and MPEG-DASH test streams (including multi-audio, captions, playlists, trick-play, and intentional error URLs) on a real Roku TV on the LAN and verify exact field names, payload schemas, and event ordering match `rsg-web`
 
-## Phase 19 — Testing Ergonomics & Vitest Browser Mode _(No Real TV Required)_
+## Phase 19 — Testing Ergonomics & Vitest Browser Mode _(Complete)_
 
 Goal: Give teams full async integration-test tooling in `@rsg-web/core/testing` and close `happy-dom` layout/font/image blind spots via Vitest Browser Mode. _(Purely local testing primitives can be implemented without a TV; scenario helpers targeting Phases 14–15 APIs must wrap the hardware-validated implementations from those phases.)_
 
-- [ ] Async & timing utilities in `@rsg-web/core/testing`: `waitFor`, `waitForElementToBeRemoved`, and deterministic fake-timer / animation-frame advancement helpers
-- [ ] First-class test isolation & scenario helpers in `@rsg-web/core/testing`: automatic `Registry` (`localStorage`) & singleton reset on `cleanupRsg()`, `seedRegistry`, `mockChannelStore`, `triggerLifecycleSuspend`/`Resume`, `dispatchDeviceEvent` (network/memory/screensaver), `getRecordedBeacons` / `expectBeacon`, and `getAudioGuideUtterances`
-- [ ] First-class **Vitest Browser Mode** preset & documentation (running component/layout suites in real Chromium for true Canvas font metrics, real `getBoundingClientRect` / `BoundingTracker` geometry, and real `<Poster>` bitmap decoding beyond `happy-dom`)
+- [x] Async & timing utilities in `@rsg-web/core/testing`: `waitFor`, `waitForElementToBeRemoved`, and deterministic fake-timer / animation-frame advancement helpers
+- [x] First-class test isolation & scenario helpers in `@rsg-web/core/testing`: automatic `Registry` (`localStorage`) & singleton reset on `cleanupRsg()`, `seedRegistry`, `mockChannelStore`, `triggerLifecycleSuspend`/`Resume`, `dispatchDeviceEvent` (network/memory/screensaver), `getRecordedBeacons` / `expectBeacon`, and `getAudioGuideUtterances`
+- [x] First-class **Vitest Browser Mode** preset & documentation (running component/layout suites in real Chromium for true Canvas font metrics, real `getBoundingClientRect` / `BoundingTracker` geometry, and real `<Poster>` bitmap decoding beyond `happy-dom`)
 
 ## Phase 20 — Firmware `fetch` Parity & ECP E2E Hardening _(Requires Real Roku TV on LAN)_
 

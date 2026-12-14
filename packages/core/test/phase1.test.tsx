@@ -284,10 +284,10 @@ describe("Phase 1 & 2 rendering primitives", () => {
     const [open, setOpen] = createSignal(true);
     const [kbOpen, setKbOpen] = createSignal(false);
     const modalStates: boolean[] = [];
-    const onButtonSelected = vi.fn();
+    const onButtonSelected = vi.fn(() => setOpen(false));
     const onWasClosed = vi.fn(() => setOpen(false));
     const onText = vi.fn();
-    const onKbButton = vi.fn();
+    const onKbButton = vi.fn(() => setKbOpen(false));
 
     const mounted = mountRsgApp(
       () => (
@@ -348,11 +348,10 @@ describe("Phase 1 & 2 rendering primitives", () => {
     await mounted.awaitTransaction();
 
     expect(onButtonSelected).toHaveBeenCalledWith(1);
-    expect(onWasClosed).toHaveBeenCalledTimes(1);
     expect(mounted.isModalOpen()).toBe(false);
     expect(modalStates).toEqual([true, false]);
 
-    // Open keyboard dialog, type into input, and confirm Save button (index 0).
+    // Open keyboard dialog, type into input, navigate down from keyboard to Save button (index 0), and confirm.
     setKbOpen(true);
     await mounted.awaitTransaction();
     const input = container.querySelector("[data-rsg-dialog-input]") as HTMLInputElement;
@@ -362,6 +361,9 @@ describe("Phase 1 & 2 rendering primitives", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     expect(onText).toHaveBeenCalledWith("10.0.0.5");
 
+    for (let i = 0; i < 4; i++) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    }
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await mounted.awaitTransaction();
     expect(onKbButton).toHaveBeenCalledWith(0);

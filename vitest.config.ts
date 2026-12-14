@@ -19,5 +19,6 @@ export default defineConfig({
       "packages/*/test/**/*.test.{ts,tsx}",
       "examples/*/test/**/*.test.{ts,tsx}",
     ],
+    exclude: ["**/*.browser.test.{ts,tsx}"],
   },
 });

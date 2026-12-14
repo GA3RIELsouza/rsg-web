@@ -587,6 +587,7 @@ export function ShowcaseScene(props: ShowcaseSceneProps) {
         <Show when={dialogOpen()}>
           <StandardDialog
             initialFocusId="dlg-confirm"
+            onButtonSelected={() => setDialogOpen(false)}
             onWasClosed={() => setDialogOpen(false)}
           >
             <StdDlgTitleArea primaryTitle="Confirm Preview Action" />
