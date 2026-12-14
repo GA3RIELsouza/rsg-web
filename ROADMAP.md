@@ -232,7 +232,7 @@ Goal: Keep Vite + V8/Chromium for fast interactive browser preview, HMR, Dev HUD
 
 - [x] Consolidate Phases 0–21 release notes into `## [0.1.0]` in `CHANGELOG.md`
 - [x] Run outside-monorepo tarball install smoke test (`pnpm pack` → clean temp consumer install → `rsg-web init`, `rsg-web preview`, `vitest run`)
-- [ ] Verify green GitHub Actions across Node 20/22 + Ubuntu Playwright visual regression on `main`
+- [ ] Verify green GitHub Actions across Node 22/24 + Ubuntu Playwright visual regression on `main`
 - [ ] Run `Release` workflow dispatch with `dry_run: true`, then tag `v0.1.0` to publish `@rsg-web/core` and `@rsg-web/vite-plugin` to npm
 
 ## Post-`v0.1.0` — Ecosystem Ideas (Exploratory)
