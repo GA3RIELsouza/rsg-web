@@ -1,10 +1,11 @@
 # Automated Unit & Visual Regression Testing
 
-`rsg-web` supports three deterministic testing layers for RSG 2.0 SolidJS applications:
+`rsg-web` supports four deterministic testing layers for RSG 2.0 SolidJS applications:
 
-1. **Fast unit & integration tests** using **Vitest + `happy-dom`** and `@rsg-web/core/testing`.
+1. **Fast unit & integration tests** using **Vitest + `happy-dom`** and `@rsg-web/core/testing` (including opt-in strict Roku OS 16.0.4 firmware `fetch` parity mode).
 2. **Real-browser component & layout tests** using **Vitest Browser Mode (Chromium)** via `createRsgVitestBrowserConfig` — closing `happy-dom` blind spots for true Canvas 2D font metrics, real `getBoundingClientRect` / `<bounding-tracker>` geometry, and real `<Poster>` bitmap decoding.
 3. **1920×1080 golden snapshot visual regression tests** using **Playwright**.
+4. **Optional headless native Hermes bytecode & JS boundary verification** using `rsg-web hermes check` / `rsg-web hermes run` (see [`docs/hermes.md`](./hermes.md)).
 
 ---
 
@@ -170,6 +171,25 @@ expect(Number(view.findById("card").style.opacity)).toBeCloseTo(1, 2);
 - **`dispatchDeviceEvent(event, options?)`**: Dispatch `DeviceInfo` and `AppMemoryMonitor` events (`{ type: "network", online: false }`, `{ type: "linkStatus", connected }`, `{ type: "internetStatus", connected }`, `{ type: "lowGeneralMemory", level: "critical" | "low" | "normal" | number }`, `{ type: "memoryWarning", memoryUsagePercent }`, `{ type: "screensaverExited" }`, `{ type: "resolution", width, height }`) and settle transactions.
 - **`getRecordedBeacons()` / `clearRecordedBeacons()` / `expectBeacon(name, options?)`**: Assert `SignalBeacon.signal()` emissions (e.g. `expectBeacon("AppLaunchComplete")` or `expectBeacon("AppDialogInitiate", { times: 2 })`) with clear diagnostics listing all recorded beacons on failure.
 - **`getAudioGuideUtterances(options?)` / `getSpeechLog()` / `clearSpeechLog()`**: Inspect captured CVAA `AudioGuide` spoken utterances (pass `{ includeTextToSpeech: true }` or `{ includeControlEvents: true }` to include `TextToSpeech` or `silence`/`flush` entries).
+- **`installFirmwareFetch(options?)` / `restoreFirmwareFetch()` / `createFirmwareFetchEnvironment(options?)`** (or `renderRsg(ui, { runtime: { firmwareFetch: true } })`): Opt-in strict Roku OS 16.0.4 firmware `fetch` compatibility mode catching Web-vs-device bugs in CI:
+  - Case-sensitive `Headers` returning `undefined` (not `null`) on missing keys, insert-if-absent `append()`, plain-Array `keys()`/`values()`, and no `entries`/`forEach`/`Symbol.iterator`.
+  - `Response.blob()` resolving an `ArrayBuffer` (no `Blob`), `Response.error === ""`, single-read body guard, and `SyntaxError` rejection on invalid JSON.
+  - `Request` readable field parity (`body: { used: false }`, string-only body enforcement, no readable `signal`/`agent`) and `HttpsAgent({ certificatesFile })` tolerance.
+  - Firmware `AbortController` / `AbortSignal` (`reason` starts as `""`, no `addEventListener`, string-only `abort(reason?)`, firmware `{ name: "AbortError", message }` rejection objects).
+  - Automatically restored on `cleanupRsg()` (opt out with `cleanupRsg({ restoreFirmwareFetch: false })`).
+
+```tsx
+import { cleanupRsg, installFirmwareFetch, renderRsg } from "@rsg-web/core/testing";
+
+afterEach(cleanupRsg);
+
+it("catches firmware fetch header & blob assumptions", async () => {
+  installFirmwareFetch({ fetch: mockFetch });
+  const res = await fetch("https://api.example.com/item");
+  expect(res.headers.get("x-missing")).toBeUndefined(); // not null!
+  expect(await res.blob()).toBeInstanceOf(ArrayBuffer); // not Blob!
+});
+```
 
 ### Avoiding Flaky Timers
 

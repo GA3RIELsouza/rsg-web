@@ -306,6 +306,34 @@ export interface EcpFwBeaconsSnapshot {
   timestamp: number;
 }
 
+export interface EcpRegistryItem {
+  key: string;
+  value: string;
+}
+
+export interface EcpRegistrySection {
+  name: string;
+  items: EcpRegistryItem[];
+}
+
+export interface EcpRegistrySnapshot {
+  status: "OK";
+  devId: string;
+  plugins: string[];
+  spaceAvailable: number;
+  sections: EcpRegistrySection[];
+}
+
+export interface EcpDevConsoleLogEntry {
+  seq: number;
+  timestamp: number;
+  isoTime: string;
+  level: string;
+  source: string;
+  message: string;
+  formatted: string;
+}
+
 export type EcpScreenshotFormat = "svg" | "png" | "jpeg";
 
 export interface EcpScreenshotResult {
@@ -327,7 +355,8 @@ export type EcpRelayCommand =
   | { requestId: string; type: "query-bitmaps" }
   | { requestId: string; type: "query-fwbeacons" }
   | { requestId: string; type: "query-icon"; appId: string }
-  | { requestId: string; type: "query-registry"; appId: string }
+  | { requestId: string; type: "query-registry"; appId: string; live?: boolean }
+  | { requestId: string; type: "reload"; reason?: string; clearRegistry?: boolean }
   | { requestId: string; type: "screenshot"; format?: EcpScreenshotFormat };
 
 export interface EcpRelayReply {
@@ -366,6 +395,12 @@ export interface EcpBridgeOptions {
   getAppInfo?: () => Record<string, unknown> | null;
   /** Optional provider for recorded `SignalBeacon` emissions (defaults to reading `@rsg-web/core`'s runtime bridge). */
   getSignalBeacons?: () => EcpBeaconEntry[];
+  /** Optional provider for live Registry sections when `GET /query/registry/dev` runs in live mode. */
+  getRegistrySnapshot?: () => EcpRegistrySnapshot | null | undefined;
+  /** Optional callback invoked when the local mock package-reload hook (`POST /plugin_install` or `POST /__rsg_ecp/reload`) triggers. */
+  onReload?: (info: { reason?: string; clearRegistry?: boolean }) => void | Promise<void>;
+  /** Forward structured dev-console logs from `@rsg-web/core` to the ECP server console stream (default: `true`). */
+  streamConsoleLogs?: boolean;
   EventSource?: EcpEventSourceConstructor;
   fetch?: typeof globalThis.fetch;
 }
@@ -373,6 +408,7 @@ export interface EcpBridgeOptions {
 export interface EcpBridgeHandle {
   isConnected: () => boolean;
   handleCommand: (command: EcpRelayCommand) => Promise<EcpRelayReply>;
+  emitConsoleLog: (entry: Partial<EcpDevConsoleLogEntry> & { message: string }) => void;
   disconnect: () => void;
 }
 
@@ -1303,6 +1339,64 @@ function collectBitmapsSnapshot(host: EcpHostLike, channelId: string): EcpBitmap
   };
 }
 
+function readLiveRegistrySnapshot(app: EcpActiveAppSnapshot): EcpRegistrySnapshot {
+  const runtimeBridge = (
+    globalThis as unknown as {
+      __rsgWebRuntimeBridge?: {
+        getRegistrySnapshot?: () => {
+          devId?: string;
+          plugins?: string[];
+          spaceAvailable?: number;
+          sections?: EcpRegistrySection[];
+        };
+      };
+    }
+  ).__rsgWebRuntimeBridge;
+
+  if (typeof runtimeBridge?.getRegistrySnapshot === "function") {
+    const raw = runtimeBridge.getRegistrySnapshot();
+    return {
+      status: "OK",
+      devId: raw.devId || "rsg-web-dev",
+      plugins: Array.isArray(raw.plugins) && raw.plugins.length > 0 ? raw.plugins : [app.id],
+      spaceAvailable: typeof raw.spaceAvailable === "number" ? raw.spaceAvailable : 16384,
+      sections: Array.isArray(raw.sections) ? raw.sections : [],
+    };
+  }
+
+  const registry = readRuntimeSingleton("Registry") as {
+    getSectionList?: () => Array<{
+      name: string;
+      getKeyList: () => string[];
+      read: (key: string) => string | null;
+    }>;
+  } | null;
+
+  const sections: EcpRegistrySection[] = [];
+  if (registry && typeof registry.getSectionList === "function") {
+    const rawSections = [...registry.getSectionList()].sort((a, b) => a.name.localeCompare(b.name));
+    for (const sec of rawSections) {
+      const keys = [...sec.getKeyList()].sort();
+      const items: EcpRegistryItem[] = [];
+      for (const key of keys) {
+        const value = sec.read(key);
+        if (value !== null && value !== undefined) {
+          items.push({ key, value });
+        }
+      }
+      sections.push({ name: sec.name, items });
+    }
+  }
+
+  return {
+    status: "OK",
+    devId: "rsg-web-dev",
+    plugins: [app.id],
+    spaceAvailable: 16384,
+    sections,
+  };
+}
+
 export function attachEcpBridge(options: EcpBridgeOptions): EcpBridgeHandle {
   const relayPath = normalizeRelayPath(options.relayPath);
   const startedAtMs = Date.now();
@@ -1312,7 +1406,7 @@ export function attachEcpBridge(options: EcpBridgeOptions): EcpBridgeHandle {
   const globalWithBrowser = globalThis as unknown as {
     EventSource?: EcpEventSourceConstructor;
     window?: {
-      location?: { href?: string };
+      location?: { href?: string; reload?: () => void };
       history?: { replaceState?: (data: unknown, unused: string, url?: string) => void };
       dispatchEvent?: (event: unknown) => boolean;
     };
@@ -1322,6 +1416,39 @@ export function attachEcpBridge(options: EcpBridgeOptions): EcpBridgeHandle {
     "EventSource" in options ? options.EventSource : globalWithBrowser.EventSource;
   let connected = false;
   let eventSource: EcpEventSourceLike | null = null;
+  let unsubscribeConsoleLogs: (() => void) | null = null;
+  let localConsoleSeq = 1;
+
+  const pushConsoleLogEntry = (entry: EcpDevConsoleLogEntry) => {
+    if (!fetchImpl) {
+      return;
+    }
+    void fetchImpl(`${relayPath}/console`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(entry),
+    }).catch(() => {
+      // Ignore transient disconnect errors when dev server restarts.
+    });
+  };
+
+  const emitConsoleLog = (input: Partial<EcpDevConsoleLogEntry> & { message: string }) => {
+    const timestamp = typeof input.timestamp === "number" ? input.timestamp : Date.now();
+    const level = input.level ?? "console";
+    const source = input.source ?? "rsg";
+    const formatted =
+      input.formatted ??
+      (level === "console" ? `[TS]: ${input.message}` : `[${level.toUpperCase()}] [${source}] ${input.message}`);
+    pushConsoleLogEntry({
+      seq: typeof input.seq === "number" ? input.seq : localConsoleSeq++,
+      timestamp,
+      isoTime: input.isoTime ?? new Date(timestamp).toISOString(),
+      level,
+      source,
+      message: input.message,
+      formatted,
+    });
+  };
 
   const getAppSnapshot = (): EcpActiveAppSnapshot => {
     const raw = options.getAppInfo ? options.getAppInfo() : readRuntimeSingleton("AppInfo");
@@ -1589,11 +1716,55 @@ export function attachEcpBridge(options: EcpBridgeOptions): EcpBridgeHandle {
               status: 404,
             };
           }
+          if (command.live) {
+            const snapshot = options.getRegistrySnapshot?.() ?? readLiveRegistrySnapshot(app);
+            return {
+              requestId: command.requestId,
+              ok: true,
+              status: 200,
+              body: snapshot,
+            };
+          }
           return {
             requestId: command.requestId,
             ok: true,
             status: 202,
             body: { status: "FAILED", error: "Device not keyed" },
+          };
+        }
+        case "reload": {
+          if (command.clearRegistry) {
+            const runtimeBridge = (
+              globalThis as unknown as {
+                __rsgWebRuntimeBridge?: { clearRegistry?: () => void };
+              }
+            ).__rsgWebRuntimeBridge;
+            runtimeBridge?.clearRegistry?.();
+          }
+          if (options.onReload) {
+            await options.onReload({
+              reason: command.reason,
+              clearRegistry: command.clearRegistry,
+            });
+          } else if (typeof globalWithBrowser.CustomEvent === "function") {
+            globalWithBrowser.window?.dispatchEvent?.(
+              new globalWithBrowser.CustomEvent("rsg:ecp-reload", {
+                detail: {
+                  reason: command.reason ?? "plugin_install",
+                  clearRegistry: Boolean(command.clearRegistry),
+                },
+              })
+            );
+          }
+          return {
+            requestId: command.requestId,
+            ok: true,
+            status: 200,
+            body: {
+              reloaded: true,
+              reason: command.reason ?? "plugin_install",
+              clearRegistry: Boolean(command.clearRegistry),
+            },
           };
         }
         case "screenshot": {
@@ -1682,11 +1853,29 @@ export function attachEcpBridge(options: EcpBridgeOptions): EcpBridgeHandle {
     });
   }
 
+  if (options.streamConsoleLogs !== false && fetchImpl) {
+    const runtimeBridge = (
+      globalThis as unknown as {
+        __rsgWebRuntimeBridge?: {
+          subscribeDevConsoleLogs?: (listener: (entry: EcpDevConsoleLogEntry) => void) => () => void;
+        };
+      }
+    ).__rsgWebRuntimeBridge;
+    if (typeof runtimeBridge?.subscribeDevConsoleLogs === "function") {
+      unsubscribeConsoleLogs = runtimeBridge.subscribeDevConsoleLogs((entry) => {
+        pushConsoleLogEntry(entry);
+      });
+    }
+  }
+
   return {
     isConnected: () => connected,
     handleCommand,
+    emitConsoleLog,
     disconnect: () => {
       connected = false;
+      unsubscribeConsoleLogs?.();
+      unsubscribeConsoleLogs = null;
       eventSource?.close();
       eventSource = null;
     },

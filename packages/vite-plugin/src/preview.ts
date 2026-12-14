@@ -37,6 +37,10 @@ export interface ParsedPreviewCliArgs {
   css?: string[];
   ecp: boolean;
   ecpPort?: number;
+  ecpLiveRegistry?: boolean;
+  ecpPluginInstall?: boolean;
+  ecpConsolePort?: number;
+  strictFetch?: boolean;
   corsProxy: boolean;
   open: boolean;
   help: boolean;
@@ -54,6 +58,10 @@ export interface RsgPreviewServerOptions {
   css?: string | string[];
   ecp?: boolean | RsgEcpOptions;
   ecpPort?: number;
+  ecpLiveRegistry?: boolean;
+  ecpPluginInstall?: boolean;
+  ecpConsolePort?: number;
+  strictFetch?: boolean;
   corsProxy?: boolean;
   open?: boolean;
   /** Verify `@rsg-web/core/shims` is resolvable from `cwd` before booting Vite (default: true). */
@@ -67,6 +75,7 @@ export interface StartedPreviewServer {
   port: number;
   ecpUrl?: string;
   ecpPort?: number;
+  consolePort?: number;
   resolution: ManifestResolution;
   title: string;
   manifest?: ParsedRsgManifest;
@@ -82,6 +91,7 @@ export interface VirtualBootstrapCodeOptions {
   entryPath: string;
   cssPaths?: string[];
   ecp?: boolean;
+  strictFetch?: boolean;
   corsProxy?: boolean;
   resolution?: ManifestResolution;
   title?: string;
@@ -95,6 +105,7 @@ export function formatCliHelp(): string {
     "Usage:",
     "  rsg-web preview [entry] [options]",
     "  rsg-web init [options]",
+    "  rsg-web hermes <check|run> [entry-or-bundle] [options]",
     "",
     "Preview options:",
     "  -e, --entry <path>            Entry component file (auto-discovers src/index.tsx, src/App.tsx, src/main.tsx)",
@@ -106,6 +117,10 @@ export function formatCliHelp(): string {
     "      --css <path>              Inject custom stylesheet (e.g. @font-face); repeatable",
     "      --ecp                     Enable localhost-only ECP-compatible HTTP control bridge + browser relay",
     "      --ecp-port <number>       Expose ECP bridge on a dedicated 127.0.0.1-only port (e.g. 8060; implies --ecp)",
+    "      --ecp-live-registry       Serve live Registry shim sections on GET /query/registry/dev (implies --ecp)",
+    "      --ecp-plugin-install      Enable local mock package-reload hook at /plugin_install (implies --ecp)",
+    "      --ecp-console-port <num>  Expose 127.0.0.1-only TCP dev-console stream (e.g. 8085; implies --ecp)",
+    "      --strict-fetch            Enable strict Roku OS firmware fetch compatibility mode",
     "      --cors-proxy              Enable dev-server CORS proxy middleware + browser fetch helper",
     "      --open                    Open preview automatically in default browser",
     "  -h, --help                    Show this help message",
@@ -184,6 +199,37 @@ export function parsePreviewCliArgs(argv: string[]): ParsedPreviewCliArgs {
     if (arg.startsWith("--ecp-port=")) {
       result.ecpPort = parsePort(arg.slice("--ecp-port=".length), "--ecp-port");
       result.ecp = true;
+      continue;
+    }
+    if (arg === "--ecp-live-registry") {
+      result.ecpLiveRegistry = true;
+      result.ecp = true;
+      continue;
+    }
+    if (arg === "--ecp-plugin-install") {
+      result.ecpPluginInstall = true;
+      result.ecp = true;
+      continue;
+    }
+    if (arg === "--ecp-console-port") {
+      const next = argv[++index];
+      if (!next) {
+        throw new Error("Missing value for --ecp-console-port.");
+      }
+      result.ecpConsolePort = parsePort(next, "--ecp-console-port");
+      result.ecp = true;
+      continue;
+    }
+    if (arg.startsWith("--ecp-console-port=")) {
+      result.ecpConsolePort = parsePort(
+        arg.slice("--ecp-console-port=".length),
+        "--ecp-console-port"
+      );
+      result.ecp = true;
+      continue;
+    }
+    if (arg === "--strict-fetch") {
+      result.strictFetch = true;
       continue;
     }
     if (arg === "--resolution") {
@@ -516,6 +562,7 @@ export function createVirtualBootstrapCode(options: VirtualBootstrapCodeOptions)
     `const MANIFEST_RAW: Record<string, string> = ${JSON.stringify(manifestRaw)};`,
     `const APP_INFO_OVERRIDES: Record<string, string> = ${JSON.stringify(appInfoOverrides)};`,
     `const ENTRY_DISPLAY_PATH = ${JSON.stringify(displayEntryPath)};`,
+    `const STRICT_FETCH = ${JSON.stringify(options.strictFetch === true)};`,
     "",
     "function formatModuleExports(mod: Record<string, unknown>): string {",
     '  const keys = Object.keys(mod).filter((key) => key !== "__esModule");',
@@ -598,6 +645,7 @@ export function createVirtualBootstrapCode(options: VirtualBootstrapCodeOptions)
     "        manifest: MANIFEST_RAW,",
     "        appInfo: APP_INFO_OVERRIDES,",
     "        launchParams: lastLaunchParams,",
+    "        ...(STRICT_FETCH ? { firmwareFetch: true } : {}),",
     "      },",
     "      onModalOpenChange: (isOpen) => setFocusActive(!isOpen),",
     "      hud: {",
@@ -645,6 +693,10 @@ export function createVirtualBootstrapCode(options: VirtualBootstrapCodeOptions)
       "      applyInputParams(params);",
       "      dispatchRuntimeInput(params);",
       "    },",
+      "    onReload: () => {",
+      "      const savedHudState = cleanupCurrent?.() ?? null;",
+      "      cleanupCurrent = mountEntry(currentEntryMod, savedHudState);",
+      "    },",
       "  });"
     );
   }
@@ -672,10 +724,11 @@ export function createVirtualBootstrapCode(options: VirtualBootstrapCodeOptions)
     "  };",
     "}).hot;",
     "",
+    "let currentEntryMod: Record<string, unknown> = EntryModule as Record<string, unknown>;",
     "const restoredHudState =",
     "  (hot?.data?.__rsgWebHudState as DevHudStateSnapshot | null | undefined) ?? null;",
     "let cleanupCurrent: (() => DevHudStateSnapshot | null) | null = mountEntry(",
-    "  EntryModule as Record<string, unknown>,",
+    "  currentEntryMod,",
     "  restoredHudState",
     ");",
     "",
@@ -685,6 +738,7 @@ export function createVirtualBootstrapCode(options: VirtualBootstrapCodeOptions)
     "    if (!nextMod) {",
     "      return;",
     "    }",
+    "    currentEntryMod = nextMod;",
     "    const savedHudState = cleanupCurrent?.() ?? null;",
     "    cleanupCurrent = mountEntry(nextMod, savedHudState);",
     "  });",
@@ -705,6 +759,7 @@ function createVirtualPreviewPlugin(options: {
   entryPath: string;
   cssPaths: string[];
   ecp: boolean;
+  strictFetch: boolean;
   corsProxy: boolean;
   resolution: ManifestResolution;
   title: string;
@@ -716,6 +771,7 @@ function createVirtualPreviewPlugin(options: {
     entryPath: options.entryPath,
     cssPaths: options.cssPaths,
     ecp: options.ecp,
+    strictFetch: options.strictFetch,
     corsProxy: options.corsProxy,
     resolution: options.resolution,
     title: options.title,
@@ -791,8 +847,15 @@ export async function startPreviewServer(
 
   const ecpBaseOptions: RsgEcpOptions | undefined =
     typeof options.ecp === "object" ? options.ecp : undefined;
-  const ecpEnabled = Boolean(options.ecp) || typeof options.ecpPort === "number";
+  const ecpEnabled =
+    Boolean(options.ecp) ||
+    typeof options.ecpPort === "number" ||
+    options.ecpLiveRegistry === true ||
+    options.ecpPluginInstall === true ||
+    typeof options.ecpConsolePort === "number";
   const requestedEcpPort = options.ecpPort ?? ecpBaseOptions?.port;
+  const requestedConsolePort = options.ecpConsolePort ?? ecpBaseOptions?.consolePort;
+  const strictFetch = options.strictFetch === true;
   const corsProxy = options.corsProxy === true;
   const host = options.host ?? "localhost";
   const port = options.port ?? 5173;
@@ -801,16 +864,24 @@ export async function startPreviewServer(
   const manifestIconPath = resolveManifestIconPath(manifest, pkgRoot, cwd);
 
   let boundEcpInfo: { port: number; url: string } | undefined;
+  let boundConsoleInfo: { port: number; host: string } | undefined;
   const ecpPluginOption: boolean | RsgEcpOptions = ecpEnabled
     ? {
         ...ecpBaseOptions,
         ...(typeof requestedEcpPort === "number" ? { port: requestedEcpPort } : {}),
+        ...(typeof requestedConsolePort === "number" ? { consolePort: requestedConsolePort } : {}),
+        ...(options.ecpLiveRegistry ? { liveRegistry: true } : {}),
+        ...(options.ecpPluginInstall ? { pluginInstall: true } : {}),
         ...(manifestIconPath && !ecpBaseOptions?.appIconPath
           ? { appIconPath: manifestIconPath }
           : {}),
         onServerReady: (info) => {
           boundEcpInfo = info;
           ecpBaseOptions?.onServerReady?.(info);
+        },
+        onConsoleServerReady: (info) => {
+          boundConsoleInfo = info;
+          ecpBaseOptions?.onConsoleServerReady?.(info);
         },
       }
     : false;
@@ -843,6 +914,7 @@ export async function startPreviewServer(
         entryPath,
         cssPaths,
         ecp: ecpEnabled,
+        strictFetch,
         corsProxy,
         resolution,
         title,
@@ -872,6 +944,7 @@ export async function startPreviewServer(
     url,
     port: actualPort,
     ...(boundEcpInfo ? { ecpUrl: boundEcpInfo.url, ecpPort: boundEcpInfo.port } : {}),
+    ...(boundConsoleInfo ? { consolePort: boundConsoleInfo.port } : {}),
     resolution,
     title,
     ...(manifest ? { manifest, manifestPath: discoveredManifest?.filePath } : {}),

@@ -11,9 +11,10 @@ Vite plugin for compiling **RSG 2.0 SolidJS TypeScript applications** (`@roku-sd
 - Stubs `.xml` and `.brs` imports, resolves `pkg:/` asset paths, wraps bare PNG/JPEG/WebP imports into `{ uri, dimensions }`, and defines `__DEV__`, `__SIGNAL__`, `__BASE_LOG_LEVEL__`, and `__CURRENT_LOG_LEVEL__`.
 - Auto-discovers RSG `manifest` files (`title`, `subtitle`, `major_version`/`minor_version`/`build_version`, `ui_resolutions`, `mm_icon_focus_hd`/`fhd`, custom keys), exposing `virtual:rsg-web/manifest` (with strict TypeScript declarations at `@rsg-web/vite-plugin/env`) and automatically serving local app icons on `GET /query/icon/dev`.
 - Optional dev-server-only CORS proxy middleware (`corsProxy`) with `@rsg-web/vite-plugin/client` fetch helpers.
-- Optional localhost-only ECP-compatible HTTP control bridge (`ecp`, with optional dedicated `127.0.0.1`-only `port: 8060`) with `@rsg-web/vite-plugin/client` `attachEcpBridge` browser relay and strict `:8060` wire-format parity (`POST /keypress/:key`, `POST /keydown/:key`, `POST /keyup/:key`, `POST /launch/dev`, `POST /input`, `GET /query/device-info`, `GET /query/apps`, `GET /query/active-app`, `GET /query/icon/dev`, `GET /query/app-ui`, `GET /query/sgnodes/{all,roots,nodes}`, `GET /query/media-player`, `GET /query/chanperf`, `GET /query/r2d2-bitmaps`, `GET /query/tv-channels`, `GET /query/tv-active-channel`, `GET /query/fwbeacons`, `GET /query/graphics-frame-rate`, `GET /query/registry/dev`, `404` empty body on unknown `/query/*` routes), plus hardware-compatible screenshot capture (`POST /plugin_inspect` + `GET /pkgs/dev.jpg`, `/__rsg_ecp/screenshot`) and opt-in `devExtensions: true` (`/query/scenegraph`, `/query/screenshot`, `POST /screenshot`, `Accept: application/json`).
-- Zero-config local preview CLI (`rsg-web preview [entry]`) with repeatable `--css <path>` custom stylesheet injection, automatic `manifest` wiring, `tsconfig.json` `paths`/`baseUrl` alias resolution, deep-link/input plumbing, and stateful `import.meta.hot` HMR remounting.
+- Optional localhost-only ECP-compatible HTTP control bridge (`ecp`, with optional dedicated `127.0.0.1`-only `port: 8060`, opt-in live `GET /query/registry/dev` via `liveRegistry: true`, live `GET /query/fwbeacons` matching Roku OS 16.0.4 multi-line XML, structured dev-console streaming via `/__rsg_ecp/console` and optional `127.0.0.1`-only `:8085`-compatible TCP `consolePort`, and opt-in local mock package-reload hook at `POST /plugin_install` & `POST /__rsg_ecp/reload`).
+- Zero-config local preview CLI (`rsg-web preview [entry]`) with `--strict-fetch`, `--ecp-live-registry`, `--ecp-plugin-install`, `--ecp-console-port`, repeatable `--css <path>` custom stylesheet injection, automatic `manifest` wiring, `tsconfig.json` `paths`/`baseUrl` alias resolution, deep-link/input plumbing, and stateful `import.meta.hot` HMR remounting.
 - Consumer scaffolding CLI (`rsg-web init [--playwright] [--dry-run] [--force]`) generating `vite.config.ts`, `vitest.config.ts`, `preview.html`, `src/preview.tsx`, `src/rsg-web-env.d.ts`, and optional Playwright 1920×1080 visual regression config/spec without overwriting existing files unless `--force` is passed.
+- Headless Native Hermes PC/CI runner & `hermesc` bytecode check (`@rsg-web/vite-plugin/hermes`, `rsgWebPlugin({ hermesCheck })`, `rsg-web hermes check`, `rsg-web hermes run`): invokes consumer/open-source `hermesc` and `hermes` CLI binaries to verify `.hbc` bytecode compilation and boot RSG 2.0 apps under strict Roku OS 16.0.4 global boundaries in CI.
 - First-class **Vitest Browser Mode** preset (`createRsgVitestBrowserConfig`, also exported from `@rsg-web/vite-plugin/vitest`) for running RSG component/layout suites in real Chromium at 1920×1080 (`1080p`) or 1280×720 (`720p`) with `data-rsg-id` locators, true Canvas font metrics, real `getBoundingClientRect` / `BoundingTracker` geometry, and real `<Poster>` bitmap decoding.
 
 ## Usage
@@ -77,8 +78,19 @@ By default, `ecp: true` runs in **strict ECP `:8060` parity mode**:
 pnpm exec rsg-web preview [entry] \
   [--port 5173] [--host localhost] [--pkg-root public] \
   [--resolution 720p|1080p] [--title "My App"] \
-  [--css src/fonts.css] \
-  [--ecp] [--ecp-port 8060] [--cors-proxy] [--open]
+  [--css src/fonts.css] [--strict-fetch] \
+  [--ecp] [--ecp-port 8060] [--ecp-live-registry] [--ecp-plugin-install] [--ecp-console-port 8085] \
+  [--cors-proxy] [--open]
+```
+
+### Headless Native Hermes CLI (`rsg-web hermes`)
+
+```bash
+# Verify bundle compiles cleanly to Hermes bytecode (.hbc) via open-source hermesc:
+pnpm exec rsg-web hermes check src/App.tsx --optimize
+
+# Boot RSG 2.0 app/script inside native desktop `hermes` enforcing Roku OS 16.0.4 global boundaries:
+pnpm exec rsg-web hermes run src/App.tsx --bytecode --json
 ```
 
 Auto-discovers `src/index.tsx`, `src/App.tsx`, or `src/main.tsx`, `public/` for `pkg:/` assets, `manifest` metadata (`AppInfo`, `ui_resolutions`, and `/query/icon/dev`), and `tsconfig.json` `paths`/`baseUrl` aliases, then mounts the component with `@rsg-web/core` (`hud: true`, Error Overlay, stateful HMR remounting, keyboard focus bridge, and deep-link/input params). Pass repeatable `--css <path>` flags to inject custom `@font-face` or global stylesheets directly through Vite's CSS/HMR pipeline.

@@ -111,9 +111,9 @@ By default (`devExtensions: false`), the bridge operates in **strict ECP `:8060`
 | `GET /query/r2d2-bitmaps` | `200` | `<r2d2-bitmaps>` XML summarizing loaded `<Poster>` bitmaps from `HostNode.runtimeFields` |
 | `GET /query/tv-channels` | `200` | `<tv-channels />` XML |
 | `GET /query/tv-active-channel` | `200` | `<tv-channel><channel /></tv-channel>` XML |
-| `GET /query/fwbeacons` | `200` | `<fwbeacons>` XML |
+| `GET /query/fwbeacons` | `200` | `<fwbeacons>` XML wired to recorded `SignalBeacon` calls (enable via `POST /fwbeacons/track`, disable via `POST /fwbeacons/untrack`; multi-line `<timestamp>` matching Roku OS 16.0.4) |
 | `GET /query/graphics-frame-rate` | `200` | `<graphics-frame-rate>` XML (`60.000000`) |
-| `GET /query/registry/:appId` | `202` | `<plugin-registry><status>FAILED</status><error>Device not keyed</error></plugin-registry>` (matching unkeyed dev conventions) |
+| `GET /query/registry/:appId` | `202` / `200` | Defaults to `202` `<plugin-registry><status>FAILED</status><error>Device not keyed</error></plugin-registry>`; pass `ecp: { liveRegistry: true }` (or `--ecp-live-registry`) for live `200 OK` `<plugin-registry>` XML backed by the shim `Registry` |
 | `GET /query/*` (unknown) | `404` (empty) | Explicitly intercepted so unknown queries never return Vite's `index.html` |
 
 ---
@@ -187,3 +187,47 @@ When strict `:8060` `404` rules are not required, set `devExtensions: true` to a
 - `GET /query/scenegraph` (legacy simplified SceneGraph XML/JSON)
 - `GET /query/screenshot` and `POST /screenshot`
 - `Accept: application/json` content negotiation on query and action routes
+- Per-request live registry inspection via `GET /query/registry/dev?live=true`
+
+---
+
+## 5. E2E Automation Hardening: Live Registry, `fwbeacons`, Console Streaming & Mock Package Reload
+
+For external E2E drivers (such as WebDriver / Robot Framework workflows), enable the opt-in E2E extensions on `ecp` or via CLI flags:
+
+```bash
+pnpm exec rsg-web preview \
+  --ecp-port 8060 \
+  --ecp-live-registry \
+  --ecp-plugin-install \
+  --ecp-console-port 8085
+```
+
+### Live `GET /query/registry/dev` & `GET /query/fwbeacons`
+
+- **`ecp: { liveRegistry: true }`**: `GET /query/registry/dev` reads the active `@rsg-web/core` `Registry` shim and returns HTTP `200 OK` `<plugin-registry>` XML (`<dev-id>`, `<plugins>`, `<space-available>`, `<sections><section><name>...</name><items><item><key>...</key><value>...</value></item></items></section></sections>`), or JSON with `?format=json`.
+- **`POST /fwbeacons/track` + `GET /query/fwbeacons`**: streams recorded `SignalBeacon.signal()` emissions in hardware-validated Roku OS 16.0.4 multi-line `<timestamp>` XML format.
+
+### Structured Dev-Console Log Streaming (HTTP SSE & Optional TCP `:8085`)
+
+`LoggerAPI.logDevConsole` and `SignalBeacon.signal` emissions are forwarded automatically by `attachEcpBridge()` into a bounded server-side ring buffer (default 500 entries):
+
+- **JSON query:** `GET http://127.0.0.1:8060/__rsg_ecp/console?since=0&level=info`
+- **Plain `:8085` text lines:** `GET http://127.0.0.1:8060/__rsg_ecp/console?format=text`
+- **Live SSE stream:** `GET http://127.0.0.1:8060/__rsg_ecp/console?stream=1` (or `Accept: text/event-stream`)
+- **Clear buffer between test cases:** `DELETE http://127.0.0.1:8060/__rsg_ecp/console`
+- **Raw TCP `:8085` stream (`ecp: { consolePort: 8085 }`):** binds strictly to `127.0.0.1` and replays/streams formatted `:8085` lines (`MM-DD HH-MM-SS.mmm [LEVEL] [source] [1] message`, `sdkl [beacon.signal]`, `[TS]: ...`) for drivers implementing `IConsoleStreamManager` or connecting with `nc` / raw sockets.
+
+### Local Mock Package-Reload Hook (`POST /plugin_install` & `POST /__rsg_ecp/reload`)
+
+Enable `ecp: { pluginInstall: true }` (or pass `onPackageReload`) to support E2E suites that reinstall/reset the app between specs:
+
+```bash
+# Hardware-compatible mock sideload reload (returns "Install Success." HTML or ?format=json):
+curl -X POST -F "mysubmit=Install" -F "archive=@app.zip" http://127.0.0.1:8060/plugin_install
+
+# Direct local reload + optional Registry wipe:
+curl -X POST -H "Content-Type: application/json" \
+  -d '{"clearRegistry":true,"reason":"e2e-reset"}' \
+  http://127.0.0.1:8060/__rsg_ecp/reload
+```

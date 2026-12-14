@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import net from "node:net";
 
 import {
   DEFAULT_ECP_RELAY_PATH,
@@ -9,9 +10,11 @@ import {
   type EcpActiveAppSnapshot,
   type EcpAppUiSnapshot,
   type EcpBitmapsSnapshot,
+  type EcpDevConsoleLogEntry,
   type EcpDeviceInfoSnapshot,
   type EcpFwBeaconsSnapshot,
   type EcpMediaPlayerSnapshot,
+  type EcpRegistrySnapshot,
   type EcpRelayCommand,
   type EcpRelayReply,
   type EcpScreenshotFormat,
@@ -25,6 +28,19 @@ export interface DedicatedEcpServer {
   port: number;
   url: string;
   close: () => Promise<void>;
+}
+
+export interface DedicatedConsoleServer {
+  server: net.Server;
+  host: string;
+  port: number;
+  close: () => Promise<void>;
+}
+
+export interface EcpPackageReloadInfo {
+  bytesReceived: number;
+  clearRegistry: boolean;
+  action: string;
 }
 
 export interface RsgEcpOptions {
@@ -48,10 +64,31 @@ export interface RsgEcpOptions {
    */
   pluginInspect?: boolean;
   /**
+   * Enable opt-in live Registry inspection on `GET /query/registry/dev` backed by `@rsg-web/core`'s
+   * `Registry` shim (returns HTTP 200 keyed `<plugin-registry>` XML).
+   * Defaults to `false` (strict unkeyed device parity: HTTP 202 `Device not keyed`).
+   */
+  liveRegistry?: boolean;
+  /**
+   * Enable opt-in localhost-only mock package-reload route (`GET`/`POST /plugin_install`) for
+   * external E2E drivers (e.g. WebDriver / Robot Framework) that reinstall between test cases.
+   * Also automatically enabled when `onPackageReload` is provided.
+   */
+  pluginInstall?: boolean;
+  /** Optional hook invoked when `POST /plugin_install` or `POST /__rsg_ecp/reload` triggers. */
+  onPackageReload?: (info: EcpPackageReloadInfo) => void | Promise<void>;
+  /**
    * Optional dedicated strictly `127.0.0.1`-only HTTP port to expose the exact same ECP middleware
    * instance alongside the Vite dev server (e.g. `8060`).
    */
   port?: number;
+  /**
+   * Optional strictly `127.0.0.1`-only TCP port (e.g. `8085`) streaming hardware-formatted
+   * dev-console lines to external automation drivers.
+   */
+  consolePort?: number;
+  /** Maximum number of structured dev-console log entries retained in memory (default: 500). */
+  maxConsoleLogs?: number;
   /**
    * Optional absolute file path to a local app icon image (e.g. resolved from `manifest`
    * `mm_icon_focus_fhd` / `mm_icon_focus_hd`) served for `GET /query/icon/dev` when the browser
@@ -60,11 +97,19 @@ export interface RsgEcpOptions {
   appIconPath?: string;
   /** Optional callback invoked once the dedicated localhost ECP HTTP server is bound. */
   onServerReady?: (info: { port: number; url: string }) => void;
+  /** Optional callback invoked once the optional localhost TCP dev-console server is bound. */
+  onConsoleServerReady?: (info: { port: number; host: string }) => void;
 }
 
 export interface EcpMiddleware {
   (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void): void;
   getConnectedClientCount: () => number;
+  emitConsoleLog: (
+    entry: Partial<EcpDevConsoleLogEntry> & { message: string }
+  ) => EcpDevConsoleLogEntry;
+  getConsoleLogs: (sinceSeq?: number) => EcpDevConsoleLogEntry[];
+  clearConsoleLogs: () => void;
+  subscribeConsoleLogs: (listener: (entry: EcpDevConsoleLogEntry) => void) => () => void;
   close: () => void;
 }
 
@@ -564,6 +609,48 @@ export function formatRegistryErrorXml(errorMessage: string): string {
   ].join("\n");
 }
 
+export function formatRegistryXml(snapshot: EcpRegistrySnapshot): string {
+  const lines = [
+    XML_DECLARATION,
+    "<plugin-registry>",
+    "\t<status>OK</status>",
+    formatXmlTagLine("dev-id", snapshot.devId || "rsg-web-dev", "\t"),
+    formatXmlTagLine(
+      "plugins",
+      snapshot.plugins.length > 0 ? snapshot.plugins.join(",") : "dev",
+      "\t"
+    ),
+    formatXmlTagLine("space-available", snapshot.spaceAvailable, "\t"),
+  ];
+
+  if (snapshot.sections.length === 0) {
+    lines.push("\t<sections />");
+  } else {
+    lines.push("\t<sections>");
+    for (const section of snapshot.sections) {
+      lines.push("\t\t<section>");
+      lines.push(formatXmlTagLine("name", section.name, "\t\t\t"));
+      if (section.items.length === 0) {
+        lines.push("\t\t\t<items />");
+      } else {
+        lines.push("\t\t\t<items>");
+        for (const item of section.items) {
+          lines.push("\t\t\t\t<item>");
+          lines.push(formatXmlTagLine("key", item.key, "\t\t\t\t\t"));
+          lines.push(formatXmlTagLine("value", item.value, "\t\t\t\t\t"));
+          lines.push("\t\t\t\t</item>");
+        }
+        lines.push("\t\t\t</items>");
+      }
+      lines.push("\t\t</section>");
+    }
+    lines.push("\t</sections>");
+  }
+
+  lines.push("</plugin-registry>", "");
+  return lines.join("\n");
+}
+
 function formatLegacyNodeXml(node: EcpSerializedNode, indent: string): string {
   const tagName = sanitizeXmlTag(node.tag);
   const attrs: string[] = [];
@@ -648,21 +735,44 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-async function drainBody(req: IncomingMessage): Promise<void> {
+async function drainBodyAndCount(req: IncomingMessage): Promise<{
+  bytes: number;
+  previewText: string;
+}> {
+  let bytes = 0;
+  const previewChunks: Buffer[] = [];
+  let previewBytes = 0;
   try {
-    for await (const _chunk of req) {
-      // Drain request body before responding.
+    for await (const chunk of req) {
+      const buf = typeof chunk === "string" ? Buffer.from(chunk) : Buffer.from(chunk);
+      bytes += buf.length;
+      if (previewBytes < 4096) {
+        const take = buf.subarray(0, 4096 - previewBytes);
+        previewChunks.push(take);
+        previewBytes += take.length;
+      }
     }
   } catch {
     // Ignore stream errors on aborted/mock requests.
   }
+  return {
+    bytes,
+    previewText: Buffer.concat(previewChunks).toString("utf8"),
+  };
+}
+
+async function drainBody(req: IncomingMessage): Promise<void> {
+  await drainBodyAndCount(req);
 }
 
 type MatchedRoute =
   | { kind: "relay-events" }
   | { kind: "relay-reply" }
   | { kind: "relay-screenshot" }
+  | { kind: "relay-console" }
+  | { kind: "relay-reload" }
   | { kind: "plugin-inspect" }
+  | { kind: "plugin-install" }
   | { kind: "pkgs-screenshot"; format: "jpeg" | "png" }
   | { kind: "key"; action: "keypress" | "keydown" | "keyup"; rawKey: string }
   | { kind: "launch"; appId: string }
@@ -692,7 +802,8 @@ function matchRoute(
   basePath: string,
   relayPath: string,
   devExtensions: boolean,
-  pluginInspect: boolean
+  pluginInspect: boolean,
+  pluginInstall: boolean
 ): MatchedRoute | null {
   if (pathname === `${relayPath}/events`) {
     return { kind: "relay-events" };
@@ -702,6 +813,12 @@ function matchRoute(
   }
   if (pathname === `${relayPath}/screenshot`) {
     return { kind: "relay-screenshot" };
+  }
+  if (pathname === `${relayPath}/console`) {
+    return { kind: "relay-console" };
+  }
+  if (pathname === `${relayPath}/reload`) {
+    return { kind: "relay-reload" };
   }
 
   let relPath = pathname;
@@ -722,6 +839,9 @@ function matchRoute(
     if (relPath === "/pkgs/dev.png") {
       return { kind: "pkgs-screenshot", format: "png" };
     }
+  }
+  if (pluginInstall && relPath === "/plugin_install") {
+    return { kind: "plugin-install" };
   }
 
   if (relPath === "/query/device-info") {
@@ -846,7 +966,7 @@ function toFwBeaconXmlTag(beaconName: string): string {
   }
 }
 
-function formatFwBeaconsXml(
+export function formatFwBeaconsXml(
   trackingEnabled: boolean,
   timestamp: number,
   snapshot?: EcpFwBeaconsSnapshot
@@ -870,18 +990,41 @@ function formatFwBeaconsXml(
     XML_DECLARATION,
     "<fwbeacons>",
     "\t<tracking-enabled>true</tracking-enabled>",
-    `\t<plugin-id>${escapeXml(pluginId)}</plugin-id>`,
-    `\t<plugin-title>${escapeXml(pluginTitle)}</plugin-title>`,
+    formatXmlTagLine("plugin-id", pluginId, "\t"),
+    formatXmlTagLine("plugin-title", pluginTitle, "\t"),
     "\t<drop-count>0</drop-count>",
     "\t<interval-drop-count>0</interval-drop-count>",
     `\t<count>${beacons.length}</count>`,
   ];
+  // Verified on Roku OS 16.0.4: each recorded beacon wraps `<timestamp>` on an indented child line.
   for (const beacon of beacons) {
     const tag = toFwBeaconXmlTag(beacon.name);
-    lines.push(`\t<${tag}><timestamp>${beacon.timestamp}</timestamp></${tag}>`);
+    lines.push(`\t<${tag}>`, `\t\t<timestamp>${beacon.timestamp}</timestamp>`, `\t</${tag}>`);
   }
   lines.push(`\t<timestamp>${timestamp}</timestamp>`, "\t<status>OK</status>", "</fwbeacons>", "");
   return lines.join("\n");
+}
+
+function formatServerConsoleLine(input: {
+  timestamp: number;
+  level: string;
+  source: string;
+  message: string;
+}): string {
+  const d = new Date(input.timestamp);
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const min = String(d.getMinutes()).padStart(2, "0");
+  const ss = String(d.getSeconds()).padStart(2, "0");
+  const ms = String(d.getMilliseconds()).padStart(3, "0");
+  if (input.level === "beacon") {
+    return `${mm}-${dd} ${hh}:${min}:${ss}.${ms} sdkl [beacon.signal] |${input.message.padEnd(28, "-")}> TimeBase(0 ms)`;
+  }
+  if (input.level === "console") {
+    return `[TS]: ${input.message}`;
+  }
+  return `${mm}-${dd} ${hh}-${min}-${ss}.${ms} [${input.level.toUpperCase()}] [${input.source || "rsg"}] [1] ${input.message}`;
 }
 
 export function createEcpMiddleware(options: RsgEcpOptions = {}): EcpMiddleware {
@@ -890,12 +1033,64 @@ export function createEcpMiddleware(options: RsgEcpOptions = {}): EcpMiddleware 
   const requestTimeoutMs = options.requestTimeoutMs ?? 5_000;
   const devExtensions = options.devExtensions === true;
   const pluginInspect = options.pluginInspect !== false;
+  const liveRegistry = options.liveRegistry === true;
+  const pluginInstall =
+    options.pluginInstall === true || typeof options.onPackageReload === "function";
+  const maxConsoleLogs =
+    typeof options.maxConsoleLogs === "number" && options.maxConsoleLogs > 0
+      ? Math.trunc(options.maxConsoleLogs)
+      : 500;
 
   const clients = new Map<string, ServerResponse>();
+  const consoleSseClients = new Map<string, ServerResponse>();
+  const consoleLogListeners = new Set<(entry: EcpDevConsoleLogEntry) => void>();
+  const consoleLogBuffer: EcpDevConsoleLogEntry[] = [];
   const pending = new Map<string, PendingRelayRequest>();
   let cachedScreenshot: CachedScreenshot | null = null;
   let fwBeaconsTrackingEnabled = false;
   let nextRequestSeq = 1;
+  let nextConsoleSeq = 1;
+
+  const recordConsoleLog = (
+    raw: Partial<EcpDevConsoleLogEntry> & { message: string }
+  ): EcpDevConsoleLogEntry => {
+    const timestamp = typeof raw.timestamp === "number" ? raw.timestamp : Date.now();
+    const level = typeof raw.level === "string" && raw.level ? raw.level : "console";
+    const source = typeof raw.source === "string" && raw.source ? raw.source : "rsg";
+    const message = String(raw.message ?? "");
+    const entry: EcpDevConsoleLogEntry = {
+      seq: nextConsoleSeq++,
+      timestamp,
+      isoTime: typeof raw.isoTime === "string" ? raw.isoTime : new Date(timestamp).toISOString(),
+      level,
+      source,
+      message,
+      formatted:
+        typeof raw.formatted === "string" && raw.formatted.length > 0
+          ? raw.formatted
+          : formatServerConsoleLine({ timestamp, level, source, message }),
+    };
+    consoleLogBuffer.push(entry);
+    if (consoleLogBuffer.length > maxConsoleLogs) {
+      consoleLogBuffer.splice(0, consoleLogBuffer.length - maxConsoleLogs);
+    }
+    const ssePayload = `event: log\ndata: ${JSON.stringify(entry)}\n\n`;
+    for (const [id, streamRes] of consoleSseClients.entries()) {
+      try {
+        streamRes.write(ssePayload);
+      } catch {
+        consoleSseClients.delete(id);
+      }
+    }
+    for (const listener of consoleLogListeners) {
+      try {
+        listener(entry);
+      } catch {
+        // Keep console log listeners isolated.
+      }
+    }
+    return entry;
+  };
 
   const getActiveClient = (): [string, ServerResponse] | null => {
     let latest: [string, ServerResponse] | null = null;
@@ -975,7 +1170,8 @@ export function createEcpMiddleware(options: RsgEcpOptions = {}): EcpMiddleware 
       basePath,
       relayPath,
       devExtensions,
-      pluginInspect
+      pluginInspect,
+      pluginInstall
     );
     if (!route) {
       next();
@@ -1072,6 +1268,211 @@ export function createEcpMiddleware(options: RsgEcpOptions = {}): EcpMiddleware 
         res.setHeader("Cache-Control", "no-cache");
         res.end(binary);
       });
+      return;
+    }
+
+    if (route.kind === "relay-console") {
+      if (method === "POST") {
+        void (async () => {
+          try {
+            const payload = await readJsonBody(req);
+            if (!payload || typeof payload !== "object") {
+              sendJson(res, 400, { error: "Invalid console log payload." });
+              return;
+            }
+            const items = Array.isArray(payload) ? payload : [payload];
+            const recorded: EcpDevConsoleLogEntry[] = [];
+            for (const item of items) {
+              if (item && typeof item === "object" && "message" in item) {
+                recorded.push(
+                  recordConsoleLog(item as Partial<EcpDevConsoleLogEntry> & { message: string })
+                );
+              }
+            }
+            res.statusCode = 204;
+            res.end();
+          } catch {
+            sendJson(res, 400, { error: "Malformed JSON in console log payload." });
+          }
+        })();
+        return;
+      }
+      if (method === "DELETE") {
+        consoleLogBuffer.length = 0;
+        res.statusCode = 204;
+        res.end();
+        return;
+      }
+      if (method !== "GET") {
+        sendJson(res, 405, { error: "Method Not Allowed. Use GET, POST, or DELETE." });
+        return;
+      }
+
+      const rawSince = parsedUrl.searchParams.get("since");
+      const sinceSeq = rawSince !== null ? Number(rawSince) : undefined;
+      const levelFilter = parsedUrl.searchParams.get("level")?.toLowerCase();
+      const filtered = consoleLogBuffer.filter((entry) => {
+        if (typeof sinceSeq === "number" && Number.isFinite(sinceSeq) && entry.seq <= sinceSeq) {
+          return false;
+        }
+        if (levelFilter && entry.level.toLowerCase() !== levelFilter) {
+          return false;
+        }
+        return true;
+      });
+
+      const acceptHeader = typeof req.headers.accept === "string" ? req.headers.accept.toLowerCase() : "";
+      const streamParam = parsedUrl.searchParams.get("stream")?.toLowerCase();
+      const wantsStream =
+        streamParam === "1" || streamParam === "true" || acceptHeader.includes("text/event-stream");
+
+      if (wantsStream) {
+        const subId = `console-${crypto.randomBytes(4).toString("hex")}`;
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache, no-transform");
+        res.setHeader("Connection", "keep-alive");
+        res.write(`event: ready\ndata: ${JSON.stringify({ streamId: subId })}\n\n`);
+        for (const entry of filtered) {
+          res.write(`event: log\ndata: ${JSON.stringify(entry)}\n\n`);
+        }
+        consoleSseClients.set(subId, res);
+        const cleanup = () => {
+          consoleSseClients.delete(subId);
+        };
+        req.on?.("close", cleanup);
+        res.on?.("close", cleanup);
+        return;
+      }
+
+      if (parsedUrl.searchParams.get("format")?.toLowerCase() === "text") {
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "text/plain; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache");
+        res.end(filtered.map((entry) => entry.formatted).join("\n") + (filtered.length > 0 ? "\n" : ""));
+        return;
+      }
+
+      sendJson(res, 200, {
+        logs: filtered,
+        total: filtered.length,
+        latestSeq: consoleLogBuffer.length > 0 ? consoleLogBuffer[consoleLogBuffer.length - 1].seq : 0,
+      });
+      return;
+    }
+
+    if (route.kind === "relay-reload") {
+      if (method !== "POST") {
+        sendJson(res, 405, { error: "Method Not Allowed. Use POST." });
+        return;
+      }
+      void (async () => {
+        let bodyObj: { clearRegistry?: boolean; reason?: string } = {};
+        try {
+          const parsed = await readJsonBody(req);
+          if (parsed && typeof parsed === "object") {
+            bodyObj = parsed as { clearRegistry?: boolean; reason?: string };
+          }
+        } catch {
+          // Allow empty or non-JSON body on reload hook.
+        }
+        const clearRegistry =
+          bodyObj.clearRegistry === true ||
+          parsedUrl.searchParams.get("clearRegistry") === "true" ||
+          parsedUrl.searchParams.get("clearRegistry") === "1";
+        const reason = bodyObj.reason ?? parsedUrl.searchParams.get("reason") ?? "reload";
+
+        if (options.onPackageReload) {
+          await options.onPackageReload({
+            bytesReceived: 0,
+            clearRegistry,
+            action: reason,
+          });
+        }
+        cachedScreenshot = null;
+        if (clients.size === 0) {
+          sendJson(res, 200, { ok: true, reloaded: true, connectedTabs: 0, clearRegistry, reason });
+          return;
+        }
+        const reply = await sendCommandToBrowser((requestId) => ({
+          requestId,
+          type: "reload",
+          reason,
+          clearRegistry,
+        }));
+        if (!reply.ok) {
+          sendRelayFailure(res, reply, 503);
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          reloaded: true,
+          connectedTabs: clients.size,
+          clearRegistry,
+          reason,
+          ...(reply.body && typeof reply.body === "object" ? reply.body : {}),
+        });
+      })();
+      return;
+    }
+
+    if (route.kind === "plugin-install") {
+      if (method === "GET") {
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache");
+        res.end(
+          '<!doctype html><html><body><h1>rsg-web Mock Package Installer</h1><form method="POST" action="/plugin_install" enctype="multipart/form-data"><input type="file" name="archive" /><button type="submit" name="mysubmit" value="Install">Install</button></form></body></html>\n'
+        );
+        return;
+      }
+      if (method !== "POST") {
+        sendEmpty(res, 404);
+        return;
+      }
+      void (async () => {
+        const { bytes, previewText } = await drainBodyAndCount(req);
+        const isDelete = /mysubmit["']?[\r\n\s=]+Delete/i.test(previewText);
+        const clearRegistry =
+          isDelete ||
+          parsedUrl.searchParams.get("clearRegistry") === "true" ||
+          parsedUrl.searchParams.get("clearRegistry") === "1";
+        const action = isDelete ? "Delete" : "Install";
+
+        if (options.onPackageReload) {
+          await options.onPackageReload({
+            bytesReceived: bytes,
+            clearRegistry,
+            action,
+          });
+        }
+        cachedScreenshot = null;
+        if (clients.size > 0) {
+          await sendCommandToBrowser((requestId) => ({
+            requestId,
+            type: "reload",
+            reason: `plugin_install:${action}`,
+            clearRegistry,
+          }));
+        }
+
+        if (wantsJson(req, parsedUrl, devExtensions)) {
+          sendJson(res, 200, {
+            ok: true,
+            status: "Install Success.",
+            action,
+            bytesReceived: bytes,
+            clearRegistry,
+          });
+          return;
+        }
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache");
+        res.end(
+          `<!doctype html><html><body><font color="red">Application Received: ${bytes} bytes stored.</font><font color="red">Install Success.</font></body></html>\n`
+        );
+      })();
       return;
     }
 
@@ -1566,16 +1967,30 @@ export function createEcpMiddleware(options: RsgEcpOptions = {}): EcpMiddleware 
     }
 
     if (route.kind === "query-registry") {
+      const liveQueryParam = parsedUrl.searchParams.get("live")?.toLowerCase();
+      const useLiveRegistry =
+        liveRegistry || (devExtensions && (liveQueryParam === "1" || liveQueryParam === "true"));
+
       void sendCommandToBrowser((requestId) => ({
         requestId,
         type: "query-registry",
         appId: route.appId,
+        live: useLiveRegistry,
       })).then((reply) => {
         if (!reply.ok) {
           sendRelayFailure(res, reply, 404);
           return;
         }
-        const status = reply.status || 202;
+        const status = reply.status || (useLiveRegistry ? 200 : 202);
+        if (status === 200 && reply.body && (reply.body as { status?: string }).status === "OK") {
+          const snapshot = reply.body as EcpRegistrySnapshot;
+          if (wantsJson(req, parsedUrl, devExtensions)) {
+            sendJson(res, 200, snapshot);
+          } else {
+            sendXml(res, 200, formatRegistryXml(snapshot));
+          }
+          return;
+        }
         if (wantsJson(req, parsedUrl, devExtensions)) {
           sendJson(res, status, reply.body ?? { status: "FAILED", error: "Device not keyed" });
         } else {
@@ -1633,6 +2048,26 @@ export function createEcpMiddleware(options: RsgEcpOptions = {}): EcpMiddleware 
 
   middleware.getConnectedClientCount = () => clients.size;
 
+  middleware.emitConsoleLog = recordConsoleLog;
+
+  middleware.getConsoleLogs = (sinceSeq?: number) => {
+    if (typeof sinceSeq === "number" && Number.isFinite(sinceSeq)) {
+      return consoleLogBuffer.filter((entry) => entry.seq > sinceSeq).map((entry) => ({ ...entry }));
+    }
+    return consoleLogBuffer.map((entry) => ({ ...entry }));
+  };
+
+  middleware.clearConsoleLogs = () => {
+    consoleLogBuffer.length = 0;
+  };
+
+  middleware.subscribeConsoleLogs = (listener: (entry: EcpDevConsoleLogEntry) => void) => {
+    consoleLogListeners.add(listener);
+    return () => {
+      consoleLogListeners.delete(listener);
+    };
+  };
+
   middleware.close = () => {
     for (const [id, waiter] of pending.entries()) {
       clearTimeout(waiter.timer);
@@ -1652,10 +2087,99 @@ export function createEcpMiddleware(options: RsgEcpOptions = {}): EcpMiddleware 
       }
     }
     clients.clear();
+    for (const streamRes of consoleSseClients.values()) {
+      try {
+        streamRes.end();
+      } catch {
+        // Ignore already-closed console SSE streams.
+      }
+    }
+    consoleSseClients.clear();
+    consoleLogListeners.clear();
     cachedScreenshot = null;
   };
 
   return middleware;
+}
+
+/**
+ * Starts a strictly `127.0.0.1`-only raw TCP dev-console server (mirroring port `8085`)
+ * that replays recent buffered entries and streams live formatted console lines to connected
+ * external automation drivers.
+ */
+export async function startDevConsoleTcpServer(
+  middleware: EcpMiddleware,
+  port: number
+): Promise<DedicatedConsoleServer> {
+  const sockets = new Set<net.Socket>();
+  const unsubscribe = middleware.subscribeConsoleLogs((entry) => {
+    const line = `${entry.formatted}\r\n`;
+    for (const socket of sockets) {
+      try {
+        socket.write(line);
+      } catch {
+        sockets.delete(socket);
+      }
+    }
+  });
+
+  const server = net.createServer((socket) => {
+    sockets.add(socket);
+    for (const entry of middleware.getConsoleLogs()) {
+      try {
+        socket.write(`${entry.formatted}\r\n`);
+      } catch {
+        break;
+      }
+    }
+    const cleanup = () => {
+      sockets.delete(socket);
+    };
+    socket.on("close", cleanup);
+    socket.on("error", cleanup);
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    const onError = (err: Error) => {
+      server.off("listening", onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      resolve();
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(port, "127.0.0.1");
+  });
+
+  const addr = server.address();
+  const actualPort = addr && typeof addr === "object" ? addr.port : port;
+  let closed = false;
+
+  return {
+    server,
+    host: "127.0.0.1",
+    port: actualPort,
+    close: () => {
+      if (closed) {
+        return Promise.resolve();
+      }
+      closed = true;
+      unsubscribe();
+      for (const socket of sockets) {
+        try {
+          socket.destroy();
+        } catch {
+          // Ignore socket close errors.
+        }
+      }
+      sockets.clear();
+      return new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    },
+  };
 }
 
 export async function startDedicatedEcpServer(

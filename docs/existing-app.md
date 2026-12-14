@@ -2,7 +2,7 @@
 
 This guide walks through adding `rsg-web` as a local desktop browser preview harness to an existing RSG 2.0 SolidJS TypeScript repository (`@roku-sdk/*` `2.20.0`) without modifying your application components or device build pipeline.
 
-> **Scope:** `rsg-web` is a clean-room browser renderer and UI preview harness. It relies solely on the MIT-licensed `@roku-sdk/*` npm packages and your own project assets and fonts — it does not emulate firmware, BrightScript, Hermes bytecode, or DRM playback.
+> **Scope:** `rsg-web` is a clean-room browser renderer and UI preview harness. It relies solely on the MIT-licensed `@roku-sdk/*` npm packages and your own project assets and fonts — it does not emulate proprietary firmware, BrightScript, or DRM playback. (For optional PC/CI Hermes bytecode and JS-boundary verification using consumer/open-source `hermesc` + `hermes` binaries, see [`docs/hermes.md`](./hermes.md).)
 
 ---
 
@@ -54,9 +54,13 @@ pnpm exec rsg-web preview [entry] \
 | `--resolution <720p\|1080p>` | Inferred from `manifest` `ui_resolutions`, else `1080p` | Initial TV stage resolution |
 | `--title <name>` | `manifest` `title` or filename | HTML `<title>` and `AppInfo.title` |
 | `--css <path>` | — | Inject custom stylesheet (e.g. `@font-face` or global CSS); repeatable |
+| `--strict-fetch` | `false` | Enables opt-in strict Roku OS 16.0.4 firmware `fetch` compatibility mode |
 | `--cors-proxy` | `false` | Enables `/__rsg_proxy` middleware and installs `installCorsProxyFetch()` |
 | `--ecp` | `false` | Enables localhost-only ECP HTTP control bridge + browser relay |
 | `--ecp-port <number>` | — | Exposes ECP on a dedicated `127.0.0.1`-only port (e.g. `8060`; implies `--ecp`) |
+| `--ecp-live-registry` | `false` | Serves live `Registry` shim sections on `GET /query/registry/dev` (implies `--ecp`) |
+| `--ecp-plugin-install` | `false` | Enables local mock package-reload hook at `/plugin_install` (implies `--ecp`) |
+| `--ecp-console-port <num>` | — | Exposes `127.0.0.1`-only `:8085`-compatible TCP dev-console stream (implies `--ecp`) |
 | `--open` | `false` | Opens the preview in your default browser |
 
 ### Injecting Custom Stylesheets (`--css`) in `rsg-web preview`

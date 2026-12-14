@@ -5,6 +5,15 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  checkHermesBytecode,
+  formatHermesCheckSummary,
+  formatHermesCliHelp,
+  formatHermesRunSummary,
+  parseHermesCliArgs,
+  resolveHermesTarget,
+  runHermesSmoke,
+} from "./hermes.js";
+import {
   formatInitCliHelp,
   formatScaffoldSummary,
   parseInitCliArgs,
@@ -25,6 +34,69 @@ export async function runCli(
   options: RunCliOptions = {}
 ): Promise<number> {
   const cwd = options.cwd ? path.resolve(options.cwd) : process.cwd();
+
+  if (argv[0] === "hermes") {
+    let parsedHermes;
+    try {
+      parsedHermes = parseHermesCliArgs(argv);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`[rsg-web] ${message}`);
+      return 1;
+    }
+
+    if (parsedHermes.help || parsedHermes.subcommand === "help") {
+      console.log(formatHermesCliHelp());
+      return 0;
+    }
+
+    try {
+      const resolved = resolveHermesTarget(cwd, parsedHermes.target);
+      if (parsedHermes.subcommand === "check") {
+        const result = await checkHermesBytecode({
+          cwd,
+          ...(resolved.kind === "bundle"
+            ? { bundlePath: resolved.filePath }
+            : { entry: resolved.filePath }),
+          pkgRoot: parsedHermes.pkgRoot,
+          hermescPath: parsedHermes.hermescPath,
+          outputPath: parsedHermes.outputPath,
+          optimize: parsedHermes.optimize,
+          timeoutMs: parsedHermes.timeoutMs,
+        });
+        if (parsedHermes.json) {
+          console.log(JSON.stringify(result, null, 2));
+        } else {
+          console.log(formatHermesCheckSummary(result));
+        }
+        return result.ok ? 0 : 1;
+      }
+
+      const result = await runHermesSmoke({
+        cwd,
+        ...(resolved.kind === "bundle"
+          ? { bundlePath: resolved.filePath }
+          : { entry: resolved.filePath }),
+        mode: parsedHermes.mode,
+        pkgRoot: parsedHermes.pkgRoot,
+        hermesPath: parsedHermes.hermesPath,
+        hermescPath: parsedHermes.hermescPath,
+        compileBytecode: parsedHermes.compileBytecode,
+        host: { strictGlobals: parsedHermes.strictGlobals },
+        timeoutMs: parsedHermes.timeoutMs,
+      });
+      if (parsedHermes.json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        console.log(formatHermesRunSummary(result));
+      }
+      return result.ok ? 0 : 1;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`[rsg-web hermes] ${message}`);
+      return 1;
+    }
+  }
 
   if (argv[0] === "init") {
     let parsedInit;
@@ -90,6 +162,10 @@ export async function runCli(
       css: parsed.css,
       ecp: parsed.ecp,
       ecpPort: parsed.ecpPort,
+      ecpLiveRegistry: parsed.ecpLiveRegistry,
+      ecpPluginInstall: parsed.ecpPluginInstall,
+      ecpConsolePort: parsed.ecpConsolePort,
+      strictFetch: parsed.strictFetch,
       corsProxy: parsed.corsProxy,
       open: parsed.open,
     });
@@ -108,6 +184,12 @@ export async function runCli(
       console.log(`[rsg-web] ECP server: ${started.ecpUrl} (localhost-only)`);
     } else if (parsed.ecp) {
       console.log(`[rsg-web] ECP bridge enabled (localhost-only) at ${started.url}`);
+    }
+    if (started.consolePort) {
+      console.log(`[rsg-web] Dev console TCP: 127.0.0.1:${started.consolePort} (localhost-only)`);
+    }
+    if (parsed.strictFetch) {
+      console.log(`[rsg-web] Strict firmware fetch compatibility mode enabled`);
     }
     if (parsed.corsProxy) {
       console.log(`[rsg-web] CORS proxy enabled at ${started.url}/__rsg_proxy`);

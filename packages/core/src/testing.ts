@@ -26,6 +26,16 @@ import {
 } from "./input/focusBridge";
 import type { HostNode } from "./nodes";
 import {
+  createFirmwareFetchEnvironment,
+  installFirmwareFetch,
+  isFirmwareFetchInstalled,
+  restoreFirmwareFetch,
+  type FirmwareFetchEnvironment,
+  type FirmwareFetchError,
+  type FirmwareFetchOptions,
+} from "./runtime/firmwareFetch";
+import {
+  clearDevConsoleLogs,
   clearRecordedBeacons,
   clearRuntimeRegistry,
   clearSpeechLog,
@@ -37,6 +47,7 @@ import {
   dispatchRuntimeScreensaverExited,
   dispatchRuntimeSuspend,
   ensureRuntimeShims,
+  getDevConsoleLogs,
   getRecordedBeacons,
   getRuntimeLifecycleState,
   getRuntimeRegistry,
@@ -44,6 +55,8 @@ import {
   installRuntimeShims,
   MEMORY_LEVEL,
   updateRuntimeResolution,
+  type DevConsoleLogEntry,
+  type DevConsoleLogLevel,
   type RuntimeLifecycleState,
   type SignalBeaconRecord,
   type SpeechLogEntry,
@@ -66,17 +79,28 @@ import type { DomTreeHost } from "./treeApi";
 import type { VideoTestHandle } from "./video";
 
 export {
+  clearDevConsoleLogs,
   clearRecordedBeacons,
   clearSpeechLog,
+  createFirmwareFetchEnvironment,
   getActiveFakeClock,
+  getDevConsoleLogs,
   getRecordedBeacons,
   getRuntimeLifecycleState as getLifecycleState,
   getSpeechLog,
   installFakeClock,
+  installFirmwareFetch,
+  isFirmwareFetchInstalled,
   restoreFakeClock,
+  restoreFirmwareFetch,
   type AdvanceClockOptions,
+  type DevConsoleLogEntry,
+  type DevConsoleLogLevel,
   type FakeClockHandle,
   type FakeClockOptions,
+  type FirmwareFetchEnvironment,
+  type FirmwareFetchError,
+  type FirmwareFetchOptions,
   type RunAllTimersAndFramesOptions,
   type RuntimeLifecycleState,
   type SignalBeaconRecord,
@@ -168,6 +192,8 @@ export interface CleanupRsgOptions {
   resetSingletons?: boolean;
   /** Restore any fake clock installed via `installFakeClock()` (default: `true`). */
   restoreClock?: boolean;
+  /** Restore host `fetch` if `installFirmwareFetch()` was enabled during the test (default: `true`). */
+  restoreFirmwareFetch?: boolean;
 }
 
 export type RegistrySeedData = Record<string, Record<string, string | null | undefined>>;
@@ -1291,10 +1317,14 @@ export function cleanupRsg(options: CleanupRsgOptions = {}): void {
   if (options.restoreClock !== false) {
     restoreFakeClock();
   }
+  if (options.restoreFirmwareFetch !== false) {
+    restoreFirmwareFetch();
+  }
   if (options.resetRegistry !== false) {
     clearRuntimeRegistry();
   }
   if (options.resetSingletons !== false) {
+    clearDevConsoleLogs();
     installRuntimeShims();
   }
 }

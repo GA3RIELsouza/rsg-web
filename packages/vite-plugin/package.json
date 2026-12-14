@@ -48,6 +48,10 @@
       "types": "./dist/vitestBrowser.d.ts",
       "import": "./dist/vitestBrowser.js"
     },
+    "./hermes": {
+      "types": "./dist/hermes.d.ts",
+      "import": "./dist/hermes.js"
+    },
     "./env": {
       "types": "./env.d.ts"
     }

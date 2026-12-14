@@ -1,14 +1,19 @@
 import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import net from "node:net";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   attachEcpBridge,
   createEcpMiddleware,
   DEFAULT_ECP_RELAY_PATH,
+  formatFwBeaconsXml,
+  formatRegistryXml,
   isLoopbackAddress,
   mapEcpKeyToRemoteKey,
+  parsePreviewCliArgs,
   rsgWebPlugin,
+  startDevConsoleTcpServer,
   type EcpBridgeOptions,
   type EcpHostLike,
   type EcpRelayCommand,
@@ -893,8 +898,8 @@ describe("@rsg-web/vite-plugin localhost ECP bridge", () => {
     expect(xml).toContain("<tracking-enabled>true</tracking-enabled>");
     expect(xml).toContain("<plugin-id>dev</plugin-id>");
     expect(xml).toContain("<count>2</count>");
-    expect(xml).toContain("<app-launch-complete><timestamp>1700000001000</timestamp></app-launch-complete>");
-    expect(xml).toContain("<app-dialog-initiate><timestamp>1700000002000</timestamp></app-dialog-initiate>");
+    expect(xml).toContain("\t<app-launch-complete>\n\t\t<timestamp>1700000001000</timestamp>\n\t</app-launch-complete>");
+    expect(xml).toContain("\t<app-dialog-initiate>\n\t\t<timestamp>1700000002000</timestamp>\n\t</app-dialog-initiate>");
 
     // JSON query format exposes structured beacons array.
     const trackedJsonRes = createMockRes();
@@ -921,6 +926,250 @@ describe("@rsg-web/vite-plugin localhost ECP bridge", () => {
     expect(afterUntrackRes.body.toString("utf8")).toContain(
       "<tracking-enabled>false</tracking-enabled>"
     );
+
+    tab.disconnect();
+    middleware.close();
+  });
+
+  it("supports opt-in live GET /query/registry/dev XML & JSON backed by shim registry", async () => {
+    const middleware = createEcpMiddleware({ liveRegistry: true });
+    const { host, stage } = createSampleHostAndStage();
+
+    const tab = connectMockBrowserTab(middleware, {
+      host,
+      stage,
+      getRegistrySnapshot: () => ({
+        status: "OK",
+        devId: "rsg-web-dev",
+        plugins: ["dev"],
+        spaceAvailable: 16384,
+        sections: [
+          {
+            name: "Auth",
+            items: [
+              { key: "token", value: "tok-123" },
+              { key: "user", value: "alice&bob" },
+            ],
+          },
+          {
+            name: "EmptySec",
+            items: [],
+          },
+        ],
+      }),
+    });
+
+    const xmlRes = createMockRes();
+    middleware(createMockReq("/query/registry/dev"), xmlRes.raw, vi.fn());
+    await xmlRes.done;
+    expect(xmlRes.statusCode).toBe(200);
+    expect(xmlRes.headers["content-type"]).toBe('text/xml; charset="utf-8"');
+    expect(xmlRes.headers["cache-control"]).toBe("no-cache");
+    const xml = xmlRes.body.toString("utf8");
+    expect(xml).toContain("<plugin-registry>");
+    expect(xml).toContain("\t<status>OK</status>");
+    expect(xml).toContain("\t<dev-id>rsg-web-dev</dev-id>");
+    expect(xml).toContain("\t<plugins>dev</plugins>");
+    expect(xml).toContain("\t<space-available>16384</space-available>");
+    expect(xml).toContain("\t\t\t<name>Auth</name>");
+    expect(xml).toContain("\t\t\t\t\t<key>token</key>");
+    expect(xml).toContain("\t\t\t\t\t<value>tok-123</value>");
+    expect(xml).toContain("\t\t\t\t\t<value>alice&amp;bob</value>");
+    expect(xml).toContain("\t\t\t<items />");
+
+    const jsonRes = createMockRes();
+    middleware(createMockReq("/query/registry/dev?format=json"), jsonRes.raw, vi.fn());
+    await jsonRes.done;
+    expect(jsonRes.statusCode).toBe(200);
+    const json = JSON.parse(jsonRes.body.toString("utf8"));
+    expect(json.status).toBe("OK");
+    expect(json.sections).toHaveLength(2);
+
+    // Direct helper check for empty sections & empty plugin-title on fwbeacons.
+    expect(
+      formatRegistryXml({
+        status: "OK",
+        devId: "dev-key",
+        plugins: ["dev"],
+        spaceAvailable: 1024,
+        sections: [],
+      })
+    ).toContain("\t<sections />");
+    expect(
+      formatFwBeaconsXml(true, 1234, {
+        app: { id: "dev", type: "appl", version: "1.0.0", title: "", uiLocation: "dev" },
+        beacons: [],
+        timestamp: 1234,
+      })
+    ).toContain("\t<plugin-title />");
+
+    tab.disconnect();
+    middleware.close();
+  });
+
+  it("streams structured dev-console logs over HTTP JSON, text, SSE, and localhost TCP (:8085)", async () => {
+    const middleware = createEcpMiddleware();
+
+    // Ingest via HTTP POST /__rsg_ecp/console
+    const postRes = createMockRes();
+    middleware(
+      createMockReq(`${DEFAULT_ECP_RELAY_PATH}/console`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify([
+          { level: "info", source: "App", message: "Booted", timestamp: 1700000001000 },
+          { level: "warn", source: "Net", message: "Slow API", timestamp: 1700000002000 },
+        ]),
+      }),
+      postRes.raw,
+      vi.fn()
+    );
+    await postRes.done;
+    expect(postRes.statusCode).toBe(204);
+
+    // JSON query with level filter
+    const jsonRes = createMockRes();
+    middleware(createMockReq(`${DEFAULT_ECP_RELAY_PATH}/console?level=warn`), jsonRes.raw, vi.fn());
+    await jsonRes.done;
+    expect(jsonRes.statusCode).toBe(200);
+    const json = JSON.parse(jsonRes.body.toString("utf8"));
+    expect(json.total).toBe(1);
+    expect(json.logs[0].message).toBe("Slow API");
+
+    // Text format matches :8085 line conventions
+    const txtRes = createMockRes();
+    middleware(createMockReq(`${DEFAULT_ECP_RELAY_PATH}/console?format=text`), txtRes.raw, vi.fn());
+    await txtRes.done;
+    expect(txtRes.statusCode).toBe(200);
+    expect(txtRes.headers["content-type"]).toContain("text/plain");
+    expect(txtRes.body.toString("utf8")).toContain("[INFO] [App] [1] Booted");
+    expect(txtRes.body.toString("utf8")).toContain("[WARN] [Net] [1] Slow API");
+
+    // Live SSE streaming receives replay + live pushed entry
+    const sseChunks: string[] = [];
+    const sseReq = createMockReq(`${DEFAULT_ECP_RELAY_PATH}/console?stream=1&since=1`);
+    const sseEmitter = new EventEmitter();
+    const sseRes = Object.assign(sseEmitter, {
+      statusCode: 200,
+      setHeader: () => sseRes,
+      write: (chunk: string | Buffer) => {
+        sseChunks.push(typeof chunk === "string" ? chunk : chunk.toString("utf8"));
+        return true;
+      },
+      end: () => sseRes,
+    }) as unknown as ServerResponse;
+    middleware(sseReq, sseRes, vi.fn());
+    middleware.emitConsoleLog({ level: "error", source: "Player", message: "Stream stalled" });
+    const sseJoined = sseChunks.join("");
+    expect(sseJoined).toContain("event: ready");
+    expect(sseJoined).toContain('"message":"Slow API"');
+    expect(sseJoined).toContain('"message":"Stream stalled"');
+    expect(sseJoined).not.toContain('"message":"Booted"');
+    sseReq.emit("close");
+
+    // Localhost TCP dev-console server (ephemeral port) replays + streams live lines
+    const tcpServer = await startDevConsoleTcpServer(middleware, 0);
+    try {
+      const received = await new Promise<string>((resolve, reject) => {
+        let buf = "";
+        const socket = net.createConnection({ host: "127.0.0.1", port: tcpServer.port }, () => {
+          middleware.emitConsoleLog({ level: "console", source: "console", message: "tcp-live" });
+        });
+        socket.on("data", (chunk) => {
+          buf += chunk.toString("utf8");
+          if (buf.includes("[TS]: tcp-live")) {
+            socket.destroy();
+            resolve(buf);
+          }
+        });
+        socket.on("error", reject);
+      });
+      expect(received).toContain("[INFO] [App] [1] Booted");
+      expect(received).toContain("[TS]: tcp-live");
+    } finally {
+      await tcpServer.close();
+    }
+
+    // DELETE clears console buffer
+    const delRes = createMockRes();
+    middleware(createMockReq(`${DEFAULT_ECP_RELAY_PATH}/console`, { method: "DELETE" }), delRes.raw, vi.fn());
+    await delRes.done;
+    expect(delRes.statusCode).toBe(204);
+    expect(middleware.getConsoleLogs()).toHaveLength(0);
+
+    middleware.close();
+  });
+
+  it("supports opt-in local mock package-reload hooks (/plugin_install & /__rsg_ecp/reload) and Phase 20 CLI flags", async () => {
+    const reloadEvents: Array<{ bytesReceived: number; clearRegistry: boolean; action: string }> = [];
+    const browserReloads: Array<{ reason?: string; clearRegistry?: boolean }> = [];
+
+    const middleware = createEcpMiddleware({
+      pluginInstall: true,
+      onPackageReload: (info) => {
+        reloadEvents.push(info);
+      },
+    });
+    const { host, stage } = createSampleHostAndStage();
+    const tab = connectMockBrowserTab(middleware, {
+      host,
+      stage,
+      onReload: (info) => {
+        browserReloads.push(info);
+      },
+    });
+
+    const installPost = createMockRes();
+    middleware(
+      createMockReq("/plugin_install", {
+        method: "POST",
+        body: "mysubmit=Install&archive=fakezipbytes",
+      }),
+      installPost.raw,
+      vi.fn()
+    );
+    await installPost.done;
+    expect(installPost.statusCode).toBe(200);
+    expect(installPost.body.toString("utf8")).toContain("Application Received: 37 bytes stored.");
+    expect(installPost.body.toString("utf8")).toContain("Install Success.");
+    expect(reloadEvents).toEqual([
+      { bytesReceived: 37, clearRegistry: false, action: "Install" },
+    ]);
+    expect(browserReloads).toEqual([
+      { reason: "plugin_install:Install", clearRegistry: false },
+    ]);
+
+    const relayReload = createMockRes();
+    middleware(
+      createMockReq(`${DEFAULT_ECP_RELAY_PATH}/reload`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ clearRegistry: true, reason: "e2e-reset" }),
+      }),
+      relayReload.raw,
+      vi.fn()
+    );
+    await relayReload.done;
+    expect(relayReload.statusCode).toBe(200);
+    const parsedReload = JSON.parse(relayReload.body.toString("utf8"));
+    expect(parsedReload.reloaded).toBe(true);
+    expect(parsedReload.clearRegistry).toBe(true);
+    expect(browserReloads[1]).toEqual({ reason: "e2e-reset", clearRegistry: true });
+
+    // CLI flag parsing for Phase 20 flags
+    const cli = parsePreviewCliArgs([
+      "preview",
+      "--strict-fetch",
+      "--ecp-live-registry",
+      "--ecp-plugin-install",
+      "--ecp-console-port",
+      "8085",
+    ]);
+    expect(cli.strictFetch).toBe(true);
+    expect(cli.ecp).toBe(true);
+    expect(cli.ecpLiveRegistry).toBe(true);
+    expect(cli.ecpPluginInstall).toBe(true);
+    expect(cli.ecpConsolePort).toBe(8085);
 
     tab.disconnect();
     middleware.close();

@@ -8,9 +8,15 @@ import type { Plugin, ResolvedConfig } from "vite";
 import {
   createEcpMiddleware,
   startDedicatedEcpServer,
+  startDevConsoleTcpServer,
+  type DedicatedConsoleServer,
   type DedicatedEcpServer,
   type RsgEcpOptions,
 } from "./ecp.js";
+import {
+  checkHermesBytecode,
+  type RsgHermesCheckPluginOptions,
+} from "./hermes.js";
 import {
   discoverRsgManifest,
   resolveManifestIconPath,
@@ -41,6 +47,7 @@ export {
   type EcpBitmapsSnapshot,
   type EcpBridgeHandle,
   type EcpBridgeOptions,
+  type EcpDevConsoleLogEntry,
   type EcpDeviceInfoSnapshot,
   type EcpEventSourceConstructor,
   type EcpEventSourceLike,
@@ -49,6 +56,9 @@ export {
   type EcpHostLike,
   type EcpHostNodeLike,
   type EcpMediaPlayerSnapshot,
+  type EcpRegistryItem,
+  type EcpRegistrySection,
+  type EcpRegistrySnapshot,
   type EcpRelayCommand,
   type EcpRelayReply,
   type EcpScreenshotFormat,
@@ -66,18 +76,49 @@ export {
   formatBitmapsXml,
   formatChanperfXml,
   formatDeviceInfoXml,
+  formatFwBeaconsXml,
   formatMediaPlayerXml,
   formatRegistryErrorXml,
+  formatRegistryXml,
   formatScenegraphXml,
   formatSgNodesErrorXml,
   formatSgNodesXml,
   isLoopbackAddress,
   isLoopbackRequest,
   startDedicatedEcpServer,
+  startDevConsoleTcpServer,
+  type DedicatedConsoleServer,
   type DedicatedEcpServer,
   type EcpMiddleware,
+  type EcpPackageReloadInfo,
   type RsgEcpOptions,
 } from "./ecp.js";
+export {
+  bundleRsgForHermes,
+  checkHermesBytecode,
+  findHermesBinary,
+  findHermescBinary,
+  formatHermesCheckSummary,
+  formatHermesCliHelp,
+  formatHermesRunSummary,
+  HERMES_BYTECODE_MAGIC,
+  isHermesEngineVersionOutput,
+  parseHbcHeader,
+  parseHermesCliArgs,
+  resolveHermesTarget,
+  runHermesSmoke,
+  TARGET_ROKU_OS_16_HBC_VERSION,
+  validateHermesBinary,
+  type FindHermesBinaryOptions,
+  type HbcHeaderInfo,
+  type HermesBinaryInfo,
+  type HermesBytecodeCheckOptions,
+  type HermesBytecodeCheckResult,
+  type HermesRunnerOptions,
+  type HermesRunnerResult,
+  type ParsedHermesCliArgs,
+  type RsgHermesCheckPluginOptions,
+} from "./hermes.js";
 export {
   formatInitCliHelp,
   formatScaffoldSummary,
@@ -159,6 +200,11 @@ export interface RsgWebPluginOptions {
    * when `<root>/index.html` does not exist, preserving query strings.
    */
   previewHtml?: string;
+  /**
+   * Opt-in `hermesc` bytecode compilation check run on emitted JS chunks during `vite build`
+   * to catch Hermes syntax or transform regressions in CI.
+   */
+  hermesCheck?: boolean | RsgHermesCheckPluginOptions;
 }
 
 export const VIRTUAL_MANIFEST_ID = "virtual:rsg-web/manifest";
@@ -337,6 +383,7 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
   let resolvedConfig: ResolvedConfig | undefined;
   let discoveredManifest: DiscoveredRsgManifest | null = null;
   let dedicatedEcpServer: DedicatedEcpServer | null = null;
+  let dedicatedConsoleServer: DedicatedConsoleServer | null = null;
 
   const resolveCurrentManifest = (): DiscoveredRsgManifest | null => {
     const rootDir = resolvedConfig?.root ?? process.cwd();
@@ -448,31 +495,58 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
             dedicatedEcpServer = null;
             void toClose.close();
           }
+          if (dedicatedConsoleServer) {
+            const toCloseConsole = dedicatedConsoleServer;
+            dedicatedConsoleServer = null;
+            void toCloseConsole.close();
+          }
         };
 
         server.httpServer?.once("close", shutdownEcp);
         if (typeof server.close === "function") {
-          // Wrap `server.close` so dedicated ECP sockets finish closing before `server.close()` resolves.
+          // Wrap `server.close` so dedicated ECP/console sockets finish closing before `server.close()` resolves.
           const origClose = server.close.bind(server);
           server.close = async () => {
             const toClose = dedicatedEcpServer;
+            const toCloseConsole = dedicatedConsoleServer;
             dedicatedEcpServer = null;
+            dedicatedConsoleServer = null;
             ecpMiddleware.close();
             if (toClose) {
               await toClose.close();
+            }
+            if (toCloseConsole) {
+              await toCloseConsole.close();
             }
             await origClose();
           };
         }
 
+        const startupTasks: Array<Promise<void>> = [];
         if (typeof rawEcpOptions.port === "number") {
-          return startDedicatedEcpServer(ecpMiddleware, rawEcpOptions.port).then((started) => {
-            dedicatedEcpServer = started;
-            rawEcpOptions.onServerReady?.({
-              port: started.port,
-              url: started.url,
-            });
-          });
+          startupTasks.push(
+            startDedicatedEcpServer(ecpMiddleware, rawEcpOptions.port).then((started) => {
+              dedicatedEcpServer = started;
+              rawEcpOptions.onServerReady?.({
+                port: started.port,
+                url: started.url,
+              });
+            })
+          );
+        }
+        if (typeof rawEcpOptions.consolePort === "number") {
+          startupTasks.push(
+            startDevConsoleTcpServer(ecpMiddleware, rawEcpOptions.consolePort).then((started) => {
+              dedicatedConsoleServer = started;
+              rawEcpOptions.onConsoleServerReady?.({
+                port: started.port,
+                host: started.host,
+              });
+            })
+          );
+        }
+        if (startupTasks.length > 0) {
+          return Promise.all(startupTasks).then(() => undefined);
         }
       }
       return undefined;
@@ -646,6 +720,55 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
         code: hoistShimsImport(result.code),
         map: result.map ?? null,
       };
+    },
+
+    async writeBundle(outputOptions, bundle) {
+      if (!options.hermesCheck) {
+        return;
+      }
+      const cfg: RsgHermesCheckPluginOptions =
+        typeof options.hermesCheck === "object" ? options.hermesCheck : {};
+      const failOnError = cfg.failOnError !== false;
+      const failOnMissingBinary = cfg.failOnMissingBinary === true;
+      const outDir =
+        outputOptions.dir ??
+        (outputOptions.file ? path.dirname(outputOptions.file) : resolvedConfig?.build.outDir) ??
+        process.cwd();
+      const rootDir = resolvedConfig?.root ?? process.cwd();
+
+      for (const [fileName, output] of Object.entries(bundle)) {
+        if (output.type !== "chunk" || !/\.(m?js|cjs)$/i.test(fileName)) {
+          continue;
+        }
+        const chunkPath = path.resolve(outDir, fileName);
+        if (!fs.existsSync(chunkPath)) {
+          continue;
+        }
+        const result = await checkHermesBytecode({
+          bundlePath: chunkPath,
+          cwd: rootDir,
+          hermescPath: cfg.hermescPath,
+          optimize: cfg.optimize,
+        });
+        cfg.onResult?.(result, fileName);
+
+        if (result.missingBinary) {
+          const msg = result.errors[0] ?? "hermesc binary not found.";
+          if (failOnMissingBinary) {
+            throw new Error(`[rsg-web hermesCheck] ${msg}`);
+          }
+          this.warn(`[rsg-web hermesCheck] ${msg}`);
+          return;
+        }
+        for (const warning of result.warnings) {
+          this.warn(`[rsg-web hermesCheck] (${fileName}) ${warning}`);
+        }
+        if (!result.ok && failOnError) {
+          throw new Error(
+            `[rsg-web hermesCheck] Hermes bytecode compilation failed for "${fileName}":\n${result.errors.join("\n")}`
+          );
+        }
+      }
     },
   };
 }

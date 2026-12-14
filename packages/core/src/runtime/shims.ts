@@ -27,6 +27,11 @@ import {
   createFileSystemShim,
   type VirtualFileSystemHandle,
 } from "./fileSystem";
+import {
+  installFirmwareFetch,
+  restoreFirmwareFetch,
+  type FirmwareFetchOptions,
+} from "./firmwareFetch";
 import { createFontMeasureApiShim } from "./fontMeasure";
 import {
   createSpeechShims,
@@ -116,6 +121,12 @@ export interface RuntimeShimOptions {
   cec?: CecInfo;
   /** Initial HDMI / HDCP / TV power status configuration. */
   hdmiStatus?: RuntimeHdmiStatusConfig;
+  /**
+   * Enable opt-in strict Roku OS firmware `fetch` compatibility mode (`Headers.get()` returning
+   * `undefined`, `Response.blob()` resolving `ArrayBuffer`, `HttpsAgent`, `AbortSignal` without
+   * `addEventListener`, string-only request bodies). Pass `false` to explicitly restore host `fetch`.
+   */
+  firmwareFetch?: boolean | FirmwareFetchOptions;
   singletons?: Record<string, unknown>;
 }
 
@@ -145,6 +156,130 @@ export const MEMORY_LEVEL = {
   CRITICAL: 2,
 } as const;
 
+export type DevConsoleLogLevel =
+  | "trace"
+  | "debug"
+  | "info"
+  | "warn"
+  | "error"
+  | "fatal"
+  | "beacon"
+  | "console";
+
+export interface DevConsoleLogEntry {
+  seq: number;
+  timestamp: number;
+  isoTime: string;
+  level: DevConsoleLogLevel;
+  source: string;
+  message: string;
+  /** Formatted line matching Roku OS 16.0.4 debug console (:8085) conventions. */
+  formatted: string;
+}
+
+export type DevConsoleLogListener = (entry: DevConsoleLogEntry) => void;
+
+const MAX_DEV_CONSOLE_LOGS = 500;
+const devConsoleLogs: DevConsoleLogEntry[] = [];
+const devConsoleListeners = new Set<DevConsoleLogListener>();
+let nextDevConsoleSeq = 1;
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function pad3(n: number): string {
+  return String(n).padStart(3, "0");
+}
+
+export function formatDevConsoleLine(input: {
+  timestamp: number;
+  level: DevConsoleLogLevel;
+  source: string;
+  message: string;
+}): string {
+  const d = new Date(input.timestamp);
+  const mm = pad2(d.getMonth() + 1);
+  const dd = pad2(d.getDate());
+  const hh = pad2(d.getHours());
+  const min = pad2(d.getMinutes());
+  const ss = pad2(d.getSeconds());
+  const ms = pad3(d.getMilliseconds());
+
+  if (input.level === "beacon") {
+    const paddedName = input.message.padEnd(28, "-");
+    return `${mm}-${dd} ${hh}:${min}:${ss}.${ms} sdkl [beacon.signal] |${paddedName}> TimeBase(0 ms)`;
+  }
+  if (input.level === "console") {
+    return `[TS]: ${input.message}`;
+  }
+  const upperLevel = input.level.toUpperCase();
+  const sourceTag = input.source || "rsg";
+  return `${mm}-${dd} ${hh}-${min}-${ss}.${ms} [${upperLevel}] [${sourceTag}] [1] ${input.message}`;
+}
+
+export function recordDevConsoleLog(input: {
+  level: DevConsoleLogLevel;
+  source: string;
+  message: string;
+  timestamp?: number;
+}): DevConsoleLogEntry {
+  const timestamp = typeof input.timestamp === "number" ? input.timestamp : Date.now();
+  const entry: DevConsoleLogEntry = {
+    seq: nextDevConsoleSeq++,
+    timestamp,
+    isoTime: new Date(timestamp).toISOString(),
+    level: input.level,
+    source: input.source,
+    message: input.message,
+    formatted: formatDevConsoleLine({
+      timestamp,
+      level: input.level,
+      source: input.source,
+      message: input.message,
+    }),
+  };
+  devConsoleLogs.push(entry);
+  if (devConsoleLogs.length > MAX_DEV_CONSOLE_LOGS) {
+    devConsoleLogs.splice(0, devConsoleLogs.length - MAX_DEV_CONSOLE_LOGS);
+  }
+  for (const listener of devConsoleListeners) {
+    try {
+      listener(entry);
+    } catch {
+      // Keep console log observers isolated.
+    }
+  }
+  return entry;
+}
+
+export function getDevConsoleLogs(sinceSeq?: number): DevConsoleLogEntry[] {
+  if (typeof sinceSeq === "number" && Number.isFinite(sinceSeq)) {
+    return devConsoleLogs.filter((entry) => entry.seq > sinceSeq).map((entry) => ({ ...entry }));
+  }
+  return devConsoleLogs.map((entry) => ({ ...entry }));
+}
+
+export function clearDevConsoleLogs(): void {
+  devConsoleLogs.length = 0;
+}
+
+export function subscribeDevConsoleLogs(listener: DevConsoleLogListener): () => void {
+  devConsoleListeners.add(listener);
+  return () => {
+    devConsoleListeners.delete(listener);
+  };
+}
+
+function logLevelNumberToName(level: number): DevConsoleLogLevel {
+  if (level >= LOG_LEVEL.FATAL) return "fatal";
+  if (level >= LOG_LEVEL.ERROR) return "error";
+  if (level >= LOG_LEVEL.WARN) return "warn";
+  if (level >= LOG_LEVEL.INFO) return "info";
+  if (level >= LOG_LEVEL.DEBUG) return "debug";
+  return "trace";
+}
+
 function createLoggerApiShim(): LoggerAPI {
   const sources = new WeakMap<LoggerRef, string>();
 
@@ -159,6 +294,11 @@ function createLoggerApiShim(): LoggerAPI {
       const base = sources.get(loggerRef) ?? "rsg";
       const tag = logSourceSuffix ? `${base}.${logSourceSuffix}` : base;
       const line = `[${tag}] ${message}`;
+      recordDevConsoleLog({
+        level: logLevelNumberToName(level),
+        source: tag,
+        message: String(message),
+      });
       if (level >= LOG_LEVEL.ERROR) {
         console.error(line);
       } else if (level >= LOG_LEVEL.WARN) {
@@ -587,6 +727,12 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
   const signalBeaconHandle = createSignalBeaconRuntime();
   activeSignalBeacon = signalBeaconHandle;
   signalBeaconHandle.subscribe((record) => {
+    recordDevConsoleLog({
+      level: "beacon",
+      source: "SignalBeacon",
+      message: record.name,
+      timestamp: record.timestamp,
+    });
     for (const listener of globalBeaconSubscribers) {
       try {
         listener(record);
@@ -718,12 +864,57 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
     },
   };
 
-  // Expose live beacon reader for decoupled bridge integrations (e.g. @rsg-web/vite-plugin ECP relay).
+  // Expose live runtime readers for decoupled bridge integrations (e.g. @rsg-web/vite-plugin ECP relay).
   const g = globalThis as unknown as Record<string, unknown>;
   g.__rsgWebRuntimeBridge = {
     getRecordedBeacons: () => activeSignalBeacon?.getRecords() ?? [],
     clearRecordedBeacons: () => activeSignalBeacon?.clearRecords(),
+    getDevConsoleLogs: (sinceSeq?: number) => getDevConsoleLogs(sinceSeq),
+    clearDevConsoleLogs: () => clearDevConsoleLogs(),
+    subscribeDevConsoleLogs: (listener: DevConsoleLogListener) =>
+      subscribeDevConsoleLogs(listener),
+    recordDevConsoleLog: (input: {
+      level: DevConsoleLogLevel;
+      source: string;
+      message: string;
+      timestamp?: number;
+    }) => recordDevConsoleLog(input),
+    getRegistrySnapshot: () => {
+      const reg = getRuntimeRegistry();
+      const info = getRuntimeAppInfo();
+      const sections: Array<{ name: string; items: Array<{ key: string; value: string }> }> = [];
+      if (reg) {
+        const regSections = reg.getSectionList();
+        const sortedSections = [...regSections].sort((a, b) => a.name.localeCompare(b.name));
+        for (const section of sortedSections) {
+          const keys = [...section.getKeyList()].sort();
+          const items: Array<{ key: string; value: string }> = [];
+          for (const key of keys) {
+            const val = section.read(key);
+            if (val !== null && val !== undefined) {
+              items.push({ key, value: val });
+            }
+          }
+          sections.push({ name: section.name, items });
+        }
+      }
+      return {
+        devId: info?.devId ?? "rsg-web-dev",
+        plugins: [info?.id ?? "dev"],
+        spaceAvailable: 16 * 1024,
+        sections,
+      };
+    },
+    clearRegistry: () => clearRuntimeRegistry(),
   };
+
+  if (options.firmwareFetch === true) {
+    installFirmwareFetch();
+  } else if (options.firmwareFetch && typeof options.firmwareFetch === "object") {
+    installFirmwareFetch(options.firmwareFetch);
+  } else if (options.firmwareFetch === false) {
+    restoreFirmwareFetch();
+  }
 
   // @roku-sdk/solid's `development` entry reads HermesInternal for signal trace labels.
   if (typeof g.HermesInternal === "undefined") {
