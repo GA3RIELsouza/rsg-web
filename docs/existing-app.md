@@ -101,7 +101,7 @@ pnpm exec rsg-web init --playwright
 | Flag | Purpose |
 | --- | --- |
 | `-e, --entry <path>` | Root component entry file (auto-discovers existing entry or falls back to `src/App.tsx`) |
-| `--pkg-root <dir>` | Base directory for `pkg:/` assets (defaults to `public/` if present, else `.`) |
+| `--pkg-root <dir>` | Base directory for `pkg:/` assets (defaults to `public/` if present, else `pkg/` if present, else `.`) |
 | `--playwright` | Also scaffolds `playwright.config.ts` (1920×1080) and `tests/visual/stage.spec.ts` |
 | `--dry-run` | Prints planned `create` / `skip` / `overwrite` actions without modifying any files |
 | `--force` | Overwrites existing files instead of skipping them |
@@ -141,9 +141,9 @@ What `rsgWebPlugin()` configures automatically:
 
 - Compiles `.tsx`/`.jsx` with `babel-preset-solid` in universal mode (`{ generate: "universal", moduleName: "@roku-sdk/solid" }`).
 - Transforms raw `.tsx` inside `@roku-sdk/*` packages and excludes them from Vite `optimizeDeps`.
-- Deduplicates stateful singletons (`solid-js`, `@roku-sdk/solid`, `@roku-sdk/common`, `@roku-sdk/interfaces`).
+- Deduplicates stateful singletons (`solid-js`, `@roku-sdk/solid`, `@roku-sdk/common`, `@roku-sdk/interfaces`, `@rsg-web/core`).
 - Hoists `import "@rsg-web/core/shims"` ahead of Babel-injected `@roku-sdk/solid` imports.
-- Stubs `.xml` / `.brs` imports, resolves `pkg:/` paths, wraps bare `.png`/`.jpg`/`.webp` imports into `{ uri, dimensions }`, and defines `__DEV__`, `__SIGNAL__`, `__BASE_LOG_LEVEL__`, and `__CURRENT_LOG_LEVEL__`.
+- Stubs `.xml` / `.brs` imports, loads `.keyboard.json` (KDF) modules, resolves `pkg:/` paths, wraps bare `.png`/`.jpg`/`.webp` imports into `{ uri, dimensions }`, and defines `__DEV__`, `__SIGNAL__`, `__BASE_LOG_LEVEL__`, and `__CURRENT_LOG_LEVEL__`.
 
 If your repo has extra internal packages inside `node_modules` that also ship raw RSG Solid JSX, include them via `includePackages: [/node_modules[\\/]@my-org[\\/]/]`.
 
@@ -308,7 +308,7 @@ For scoped usage without patching `globalThis.fetch`, use `createCorsProxyFetch(
 
 ### Built-In & Custom Runtime Singletons
 
-`@rsg-web/core` ships clean-room browser shims for `Registry` (`localStorage`-backed under `rsg-web:registry:`), `DeviceInfo`, `AppInfo`, `Input`, `LaunchConfig`, `SignalBeacon`, `AppManager`, read-only `ChannelStore`, `LoggerAPI`, and `Perfetto`.
+`@rsg-web/core` ships clean-room browser shims for all 16 `@roku-sdk/interfaces` runtime singletons (`Registry` `localStorage`-backed under `rsg-web:registry:`, `DeviceInfo` with system event handlers, `AppInfo`, `Input`, `LaunchConfig`, `SignalBeacon`, `AppManager`, `ChannelStore` + full `<channelStoreExt>` node controller, `FontMeasureApi`, `LifecycleAPI`, `AppMemoryMonitor`, `AudioGuide`, `TextToSpeech`, virtual `FileSystem`, `ComponentLibraryFactory`, `CEC`, `HdmiStatus`), plus `LoggerAPI`, `Perfetto`, and opt-in strict Roku OS 16.0.4 firmware `fetch` mode (`runtime.firmwareFetch: true`).
 
 Override device properties, feature flags, or supply custom/proprietary runtime singletons via `runtime`:
 
@@ -358,6 +358,7 @@ Pass `hud: { focusBridge: bridge }` (enabled by default in `rsg-web preview`) an
 
 - **Desktop-to-Remote Keyboard Shortcuts & Key Repeat:** `Arrow` keys → D-pad (with realistic hold/repeat on D-pad keys while suppressing duplicate repeat spam on action keys like `Select` and `Back`), `Enter` → `OK` (`Select`), `Escape`/`Backspace` → `Back`, `*` or `o` → `Options` (`Info`), `r` → `InstantReplay`, `Space` → `Play`. Holding the on-screen HUD virtual remote D-pad buttons also repeats automatically (`350ms` delay, `110ms` cadence). Shortcuts are automatically ignored whenever focus is inside `<input>`, `<textarea>`, `<select>`, or `[contenteditable]` elements. Expand **Keyboard Shortcuts** inside the HUD for the live map.
 - **Deep-Link & Input Tester:** Expand **Deep-Link & Input** inside the HUD to apply quick presets (`Movie`, `Episode`, `Live`) or add/edit custom `key=value` parameters and dispatch **Send Launch** (`LaunchConfig` + preview `launchParams` + URL query sync) or **Send Input** (`Input` + preview `inputParams`) without starting `--ecp` or running `curl`.
+- **System Events & ChannelStore Panels:** Trigger `LifecycleAPI` suspend/resume (`home` / `screensaver`), `DeviceInfo` network/screensaver/low-memory & `AppMemoryMonitor` warnings, inspect live `SignalBeacon` and CVAA `AudioGuide`/`TextToSpeech` logs, and configure/inspect `<ChannelStore>` catalog, user-data, purchase, and order fixtures directly from the HUD.
 - **TV Safe-Area Guides & Save PNG Screenshot:** Toggle **Show TV safe-area guides (90% / 93%)** (off by default, persisted across HMR) to overlay dashed `93%` Action-Safe and `90%` Title-Safe overscan bounds scaled to `1920×1080` or `1280×720`. Click **Save PNG** in the HUD toolbar to download a clean-room PNG snapshot of the live stage (excluding HUD overlays, with automatic SVG fallback).
 - **Inspector Tab:** Live case-insensitive tree search by tag, `id`, or `text`; click-to-inspect **Pick Node** cursor on the stage (`Escape` cancels); live `HostNode.runtimeFields` readout (Poster `loadStatus`/bitmap dimensions, Video/Audio `state`/`position`/`duration`); quick actions to **Toggle `visible`** and **Copy Path**.
 - **Focus Tab:** Live `focusActive` indicator (Active vs Paused by modal), current `handledKeys` allow-list badges, clickable **Focused Ancestor Chain** breadcrumbs, and a 50-entry timestamped key-event stream showing `handled`, `blocked_focus_inactive`, and `unhandled_key` outcomes.

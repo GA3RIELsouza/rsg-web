@@ -14,7 +14,7 @@ flowchart LR
     Core["@rsg-web/core\nTreeManipulationApi → DOM Host\n(preCommit batching, NodeFieldChangeEvent)"]
     Stage["1920×1080 Scaled TV Stage\n(DOM + CSS, data-rsg-node)"]
     Focus["Keyboard Focus Bridge\n(Arrow / Enter / Back → keyEvent)"]
-    Shims["Runtime Singleton Shims\n(Registry, DeviceInfo, AppInfo, hasFeature)"]
+    Shims["Runtime Singleton Shims\n(All 16 RuntimeInterfaces, hasFeature)"]
 
     App --> Vite --> Solid --> Core --> Stage
     Focus --> App
@@ -54,22 +54,26 @@ pnpm exec rsg-web preview --css src/fonts.css --ecp-port 8060
 
 # Or scaffold a custom Vite + Vitest (+ optional Playwright) setup safely:
 pnpm exec rsg-web init --playwright
+
+# Or verify Hermes bytecode compilation & strict Roku OS 16.0.4 JS boundaries in PC/CI:
+pnpm exec rsg-web hermes check src/App.tsx --optimize
+pnpm exec rsg-web hermes run src/App.tsx --bytecode --json
 ```
 
-`rsg-web preview` automatically reads your project's `manifest` (`AppInfo`, `getManifestValue`, default `720p`/`1080p` stage resolution, and `/query/icon/dev`), resolves `tsconfig.json` `paths` / `baseUrl` aliases, enables stateful HMR preserving Dev HUD state, and renders an in-stage Error Overlay on crashes. When `--ecp` / `--ecp-port 8060` (or `rsgWebPlugin({ ecp: { port: 8060 } })`) is enabled on localhost, standard ECP `curl`/automation calls work against the active preview tab with strict wire-format parity (`text/xml; charset="utf-8"`, empty bodies on `POST`/errors, and `404` on unknown `/query/*` routes):
+`rsg-web preview` automatically reads your project's `manifest` (`AppInfo`, `getManifestValue`, default `720p`/`1080p` stage resolution, and `/query/icon/dev`), resolves `tsconfig.json` `paths` / `baseUrl` aliases, enables stateful HMR preserving Dev HUD state, and renders an in-stage Error Overlay on crashes. When `--ecp` (on Vite port `5173`) or `--ecp-port 8060` (dedicated `127.0.0.1:8060` server) is enabled, standard ECP `curl`/automation calls work against the active preview tab with strict wire-format parity (`text/xml; charset="utf-8"`, empty bodies on `POST`/errors, and `404` on unknown `/query/*` routes):
 
 ```bash
-curl -X POST http://127.0.0.1:5173/keypress/Right
-curl -X POST http://127.0.0.1:5173/keypress/Select
-curl -X POST "http://127.0.0.1:5173/launch/dev?scene=showcase"
-curl -X POST "http://127.0.0.1:5173/input?contentId=ep-1"
-curl http://127.0.0.1:5173/query/device-info
-curl http://127.0.0.1:5173/query/active-app
-curl http://127.0.0.1:5173/query/app-ui
-curl http://127.0.0.1:5173/query/media-player
+curl -X POST http://127.0.0.1:8060/keypress/Right
+curl -X POST http://127.0.0.1:8060/keypress/Select
+curl -X POST "http://127.0.0.1:8060/launch/dev?scene=showcase"
+curl -X POST "http://127.0.0.1:8060/input?contentId=ep-1"
+curl http://127.0.0.1:8060/query/device-info
+curl http://127.0.0.1:8060/query/active-app
+curl http://127.0.0.1:8060/query/app-ui
+curl http://127.0.0.1:8060/query/media-player
 # Hardware-compatible dev screenshot workflow (or use /__rsg_ecp/screenshot?format=png|jpeg|svg):
-curl -X POST -F "mysubmit=Screenshot" http://127.0.0.1:5173/plugin_inspect
-curl http://127.0.0.1:5173/pkgs/dev.jpg -o stage.jpg
+curl -X POST -F "mysubmit=Screenshot" http://127.0.0.1:8060/plugin_inspect
+curl http://127.0.0.1:8060/pkgs/dev.jpg -o stage.jpg
 ```
 
 To update Playwright golden 1920×1080 snapshots after intentional visual changes, run `pnpm test:visual:update`.

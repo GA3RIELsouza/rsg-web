@@ -39,6 +39,10 @@ export default defineConfig({
         devExtensions: false,
         // Enable POST /plugin_inspect + GET /pkgs/dev.jpg|png (default: true).
         pluginInspect: true,
+        // Opt-in E2E automation extensions (see Section 5):
+        // liveRegistry: true,
+        // pluginInstall: true,
+        // consolePort: 8085,
       },
     }),
   ],

@@ -6,9 +6,9 @@ Vite plugin for compiling **RSG 2.0 SolidJS TypeScript applications** (`@roku-sd
 
 - Compiles `.tsx`/`.jsx` using `babel-preset-solid` in universal mode (`{ generate: "universal", moduleName: "@roku-sdk/solid" }`).
 - Transforms raw `.tsx` inside `@roku-sdk/*` packages and excludes them from Vite `optimizeDeps`.
-- Deduplicates stateful singletons (`solid-js`, `@roku-sdk/solid`, `@roku-sdk/common`, `@roku-sdk/interfaces`).
+- Deduplicates stateful singletons (`solid-js`, `@roku-sdk/solid`, `@roku-sdk/common`, `@roku-sdk/interfaces`, `@rsg-web/core`).
 - Keeps `import "@rsg-web/core/shims"` ahead of Babel-injected `@roku-sdk/solid` imports in `.tsx` entry files.
-- Stubs `.xml` and `.brs` imports, resolves `pkg:/` asset paths, wraps bare PNG/JPEG/WebP imports into `{ uri, dimensions }`, and defines `__DEV__`, `__SIGNAL__`, `__BASE_LOG_LEVEL__`, and `__CURRENT_LOG_LEVEL__`.
+- Stubs `.xml` and `.brs` imports, loads `.keyboard.json` (KDF) modules, resolves `pkg:/` asset paths, wraps bare PNG/JPEG/WebP imports into `{ uri, dimensions }`, and defines `__DEV__`, `__SIGNAL__`, `__BASE_LOG_LEVEL__`, and `__CURRENT_LOG_LEVEL__`.
 - Auto-discovers RSG `manifest` files (`title`, `subtitle`, `major_version`/`minor_version`/`build_version`, `ui_resolutions`, `mm_icon_focus_hd`/`fhd`, custom keys), exposing `virtual:rsg-web/manifest` (with strict TypeScript declarations at `@rsg-web/vite-plugin/env`) and automatically serving local app icons on `GET /query/icon/dev`.
 - Optional dev-server-only CORS proxy middleware (`corsProxy`) with `@rsg-web/vite-plugin/client` fetch helpers.
 - Optional localhost-only ECP-compatible HTTP control bridge (`ecp`, with optional dedicated `127.0.0.1`-only `port: 8060`, opt-in live `GET /query/registry/dev` via `liveRegistry: true`, live `GET /query/fwbeacons` matching Roku OS 16.0.4 multi-line XML, structured dev-console streaming via `/__rsg_ecp/console` and optional `127.0.0.1`-only `:8085`-compatible TCP `consolePort`, and opt-in local mock package-reload hook at `POST /plugin_install` & `POST /__rsg_ecp/reload`).
@@ -83,6 +83,8 @@ pnpm exec rsg-web preview [entry] \
   [--cors-proxy] [--open]
 ```
 
+Auto-discovers `src/index.tsx`, `src/App.tsx`, or `src/main.tsx` (supporting `default`, `App`, and `@roku-sdk/rsg-ts` `defineAnchorNode(...)` tuple exports), `public/` or `pkg/` for `pkg:/` assets, `manifest` metadata (`AppInfo`, `ui_resolutions`, and `/query/icon/dev`), and `tsconfig.json` `paths`/`baseUrl` aliases, then mounts the component with `@rsg-web/core` (`hud: true`, Error Overlay, stateful HMR remounting, keyboard focus bridge, and deep-link/input params). Pass repeatable `--css <path>` flags to inject custom `@font-face` or global stylesheets directly through Vite's CSS/HMR pipeline.
+
 ### Headless Native Hermes CLI (`rsg-web hermes`)
 
 ```bash
@@ -92,8 +94,6 @@ pnpm exec rsg-web hermes check src/App.tsx --optimize
 # Boot RSG 2.0 app/script inside native desktop `hermes` enforcing Roku OS 16.0.4 global boundaries:
 pnpm exec rsg-web hermes run src/App.tsx --bytecode --json
 ```
-
-Auto-discovers `src/index.tsx`, `src/App.tsx`, or `src/main.tsx`, `public/` for `pkg:/` assets, `manifest` metadata (`AppInfo`, `ui_resolutions`, and `/query/icon/dev`), and `tsconfig.json` `paths`/`baseUrl` aliases, then mounts the component with `@rsg-web/core` (`hud: true`, Error Overlay, stateful HMR remounting, keyboard focus bridge, and deep-link/input params). Pass repeatable `--css <path>` flags to inject custom `@font-face` or global stylesheets directly through Vite's CSS/HMR pipeline.
 
 ### Consumer Scaffolding CLI (`rsg-web init`)
 

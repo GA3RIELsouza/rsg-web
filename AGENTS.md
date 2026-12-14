@@ -12,7 +12,7 @@ Engineering rules and architecture invariants for `rsg-web`.
 
 1. **Universal Solid compilation only:** `@rsg-web/vite-plugin` must compile JSX via `babel-preset-solid` with `{ generate: "universal", moduleName: "@roku-sdk/solid" }`. Never compile to `solid-js/web`, and never add Hermes-only transforms.
 2. **Raw TSX in `@roku-sdk/*`:** `@roku-sdk/*` packages ship raw `.ts`/`.tsx` source. Keep them excluded from Vite `optimizeDeps` and included in the plugin's Babel JSX transform.
-3. **Singleton deduplication & shim load order:** `solid-js`, `@roku-sdk/solid`, `@roku-sdk/common`, and `@roku-sdk/interfaces` hold module-level state; keep them in `peerDependencies` of `@rsg-web/core` and in Vite `resolve.dedupe`. Import `@rsg-web/core/shims` before `@roku-sdk/*` so `globalThis.roku` (`LoggerAPI`, `LogLevel`, `getRuntimeSingletonSync`) exists when `@roku-sdk/common` evaluates.
+3. **Singleton deduplication & shim load order:** `solid-js`, `@roku-sdk/solid`, `@roku-sdk/common`, `@roku-sdk/interfaces`, and `@rsg-web/core` hold module-level state; keep `@roku-sdk/*` and `solid-js` in `peerDependencies` of `@rsg-web/core` and deduplicate them in Vite `resolve.dedupe`. Import `@rsg-web/core/shims` before `@roku-sdk/*` so `globalThis.roku` (`LoggerAPI`, `LogLevel`, `getRuntimeSingletonSync`) exists when `@roku-sdk/common` evaluates.
 4. **Transaction batching:** Queue `TreeManipulationApi` mutations and flush DOM updates on `@roku-sdk/common/transaction` `preCommit`. Guard preCommit hooks with an active flag because `@roku-sdk/common` does not unregister hooks.
 5. **Non-visual metadata nodes:** Keep `font`, `effect`, `contentNode`, `animation`, interpolators, and `rsgPalette` in the host tree without attaching visual DOM boxes to the stage.
 6. **SceneGraph fidelity rules:**
@@ -26,9 +26,12 @@ Engineering rules and architecture invariants for `rsg-web`.
 ## Workspace Commands
 
 - `pnpm install` — install workspace packages
+- `pnpm build` — compile `@rsg-web/core` and `@rsg-web/vite-plugin`
 - `pnpm typecheck` — TypeScript checks across all packages and examples
 - `pnpm test` — run Vitest suite (`happy-dom`)
-- `pnpm build` — compile `@rsg-web/core` and `@rsg-web/vite-plugin`
+- `pnpm test:browser` — run Vitest Browser Mode suite in headless Chromium
+- `pnpm test:visual` — run Playwright 1920×1080 golden snapshot visual tests
+- `pnpm test:visual:update` — regenerate Playwright golden snapshots
 - `pnpm build:example` — verify Vite production bundle of `examples/hello-rsg`
 - `pnpm dev` — run `examples/hello-rsg` preview server
 

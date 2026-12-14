@@ -141,13 +141,6 @@ Goal: Remove the manual setup cliff between zero-config `rsg-web preview` and a 
 - [x] Add native `@roku-sdk/rsg-ts` `defineAnchorNode(descriptor, implementation)` tuple support (`isAnchorNodeTuple`, `adaptAnchorNodeToComponent`, `resolvePreviewEntryComponent`) across `rsg-web preview` and `rsg-web init`, plus `pkg/` directory auto-discovery (`public/` → `pkg/` → `cwd`) and automatic `publicDir` wiring in scaffolded `vite.config.ts`
 - [x] Update `docs/existing-app.md`, `docs/testing.md`, and package READMEs to cover `virtual:rsg-web/manifest` types, Diagnostics, Safe-Area Guides, In-HUD Deep-Link/Input testing, `--css`, `previewHtml`, `defineAnchorNode`, and `rsg-web init`
 
-## Release — `v0.1.0` Public Launch (Next Priority)
-
-- [x] Consolidate Phases 0–13 release notes into `## [0.1.0]` in `CHANGELOG.md`
-- [x] Run outside-monorepo tarball install smoke test (`pnpm pack` → clean temp consumer install → `rsg-web init`, `rsg-web preview`, `vitest run`)
-- [ ] Verify green GitHub Actions across Node 20/22 + Ubuntu Playwright visual regression on `main`
-- [ ] Run `Release` workflow dispatch with `dry_run: true`, then tag `v0.1.0` to publish `@rsg-web/core` and `@rsg-web/vite-plugin` to npm
-
 ## Phase 14 — Complete `@roku-sdk/runtime` Singleton & System Event Parity _(Complete — Hardware-Validated on Roku OS 16.0.4)_
 
 > **HARD PREREQUISITE — Real Roku TV on Network Required:** Do **not** begin implementing or mark this phase complete without a developer-mode Roku TV reachable on the local network (ECP + sideloading enabled) to validate ground-truth runtime return shapes, metrics, and event payloads via clean-room test apps (never extract proprietary firmware binaries, artwork, or system fonts).
@@ -234,6 +227,13 @@ Goal: Keep Vite + V8/Chromium for fast interactive browser preview, HMR, Dev HUD
 - [x] Minimal headless `TreeManipulationApi` + clean-room `globalThis.roku` runtime host (`@rsg-web/core/hermes`: `generateHeadlessHermesHostPrelude`, `ROKU_OS_16_HERMES_PROFILE`) executable inside the native `hermes` desktop binary (Windows/macOS/Linux) with strict Roku OS 16.0.4 global boundaries (masking `window`, `document`, `URL`, `Intl`, `crypto`, `TextDecoder`, `structuredClone`, `process`, `Buffer`, `FinalizationRegistry`, `Array.prototype.toSorted`, `Object.groupBy`, `Promise.withResolvers`, etc.)
 - [x] Headless Hermes smoke/integration test runner for PC/CI (`rsg-web hermes run` / `runHermesSmoke`) that bundles consumer RSG 2.0 apps/scripts, optionally compiles to `.hbc`, boots them under real native `hermes` JS semantics (`HermesInternal`, GC/heap behavior, ES stdlib coverage), and reports structured pass/fail results (human-readable or `--json`) alongside Vitest
 - [x] **Mandatory Hardware Validation Gate:** Ran a clean-room JS environment probe on a real Roku OS 16.0.4 TV on the LAN capturing exact Hermes runtime properties (`OSS Release Version: "0.12.0"`, `Bytecode Version: 96`, `GC: "hades (incremental)"`), 14 `HermesInternal` keys, 87 `globalThis` keys, 25 `globalThis.roku` keys, and verified `checkHermesBytecode` against real open-source `hermes-compiler` `hermesc` on `examples/hello-rsg`
+
+## Release — `v0.1.0` Public Launch (Next Priority)
+
+- [x] Consolidate Phases 0–21 release notes into `## [0.1.0]` in `CHANGELOG.md`
+- [x] Run outside-monorepo tarball install smoke test (`pnpm pack` → clean temp consumer install → `rsg-web init`, `rsg-web preview`, `vitest run`)
+- [ ] Verify green GitHub Actions across Node 20/22 + Ubuntu Playwright visual regression on `main`
+- [ ] Run `Release` workflow dispatch with `dry_run: true`, then tag `v0.1.0` to publish `@rsg-web/core` and `@rsg-web/vite-plugin` to npm
 
 ## Post-`v0.1.0` — Ecosystem Ideas (Exploratory)
 

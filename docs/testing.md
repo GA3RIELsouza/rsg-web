@@ -111,7 +111,7 @@ describe("App navigation", () => {
 - Returns a `RenderRsgResult` exposing:
   - `mounted`, `container`, `stage`, `host`, `focusBridge`, `hud`
   - `keyEvent`, `focusActive`, `setFocusActive`, `setHandledKeys`
-  - Bound helpers: `pressKey`, `findById`, `queryById`, `findByText`, `queryByText`, `findAllByText`, `queryAllByText`, `waitForTransaction`, `getFocusedNode`, `unmount`
+  - Bound helpers: `pressKey`, `findById`, `queryById`, `findByText`, `queryByText`, `findAllByText`, `queryAllByText`, `waitForTransaction`, `getFocusedNode`, `getVideo`, `getAudio`, `unmount`
 
 #### `pressRemoteKey(target, key, options?)`
 
@@ -142,8 +142,8 @@ describe("App navigation", () => {
 
 #### `cleanupRsg(options?)`
 
-- Disposes all active `renderRsg` mounts, detaches keyboard listeners, removes auto-created containers, restores any active fake clock (`installFakeClock`), clears global `mockChannelStore` defaults, wipes all `Registry` (`localStorage` + in-memory) sections/keys, and reinstalls fresh default runtime singletons (`DeviceInfo`, `LifecycleAPI`, `SignalBeacon` log, `AudioGuide`/`TextToSpeech` log, `FileSystem`, etc.).
-- Call it in `afterEach(cleanupRsg)` for automatic test-to-test isolation. Pass `{ resetRegistry: false }`, `{ resetSingletons: false }`, or `{ restoreClock: false }` to opt out of individual cleanup steps.
+- Disposes all active `renderRsg` mounts, detaches keyboard listeners, removes auto-created containers, restores any active fake clock (`installFakeClock`) and opt-in firmware `fetch` shim (`installFirmwareFetch`), clears global `mockChannelStore` defaults and captured dev-console logs, wipes all `Registry` (`localStorage` + in-memory) sections/keys, and reinstalls fresh default runtime singletons (`DeviceInfo`, `LifecycleAPI`, `SignalBeacon` log, `AudioGuide`/`TextToSpeech` log, `FileSystem`, etc.).
+- Call it in `afterEach(cleanupRsg)` for automatic test-to-test isolation. Pass `{ resetRegistry: false }`, `{ resetSingletons: false }`, `{ restoreClock: false }`, or `{ restoreFirmwareFetch: false }` to opt out of individual cleanup steps.
 
 #### Async & Timing Utilities
 
@@ -171,6 +171,8 @@ expect(Number(view.findById("card").style.opacity)).toBeCloseTo(1, 2);
 - **`dispatchDeviceEvent(event, options?)`**: Dispatch `DeviceInfo` and `AppMemoryMonitor` events (`{ type: "network", online: false }`, `{ type: "linkStatus", connected }`, `{ type: "internetStatus", connected }`, `{ type: "lowGeneralMemory", level: "critical" | "low" | "normal" | number }`, `{ type: "memoryWarning", memoryUsagePercent }`, `{ type: "screensaverExited" }`, `{ type: "resolution", width, height }`) and settle transactions.
 - **`getRecordedBeacons()` / `clearRecordedBeacons()` / `expectBeacon(name, options?)`**: Assert `SignalBeacon.signal()` emissions (e.g. `expectBeacon("AppLaunchComplete")` or `expectBeacon("AppDialogInitiate", { times: 2 })`) with clear diagnostics listing all recorded beacons on failure.
 - **`getAudioGuideUtterances(options?)` / `getSpeechLog()` / `clearSpeechLog()`**: Inspect captured CVAA `AudioGuide` spoken utterances (pass `{ includeTextToSpeech: true }` or `{ includeControlEvents: true }` to include `TextToSpeech` or `silence`/`flush` entries).
+- **`view.getVideo(id?)` / `view.getAudio(id?)`** (`getVideoTestHandle` / `getAudioTestHandle` from `@rsg-web/core`): Deterministically drive `<Video>` / `<Audio>` playback states, buffering stalls, error codes, bitrate/segment switches, audio/subtitle track changes, and timed metadata cues without a live media server.
+- **`getDevConsoleLogs()` / `clearDevConsoleLogs()`**: Inspect or clear structured `:8085`-compatible `LoggerAPI` and `SignalBeacon` dev-console log entries recorded during a test.
 - **`installFirmwareFetch(options?)` / `restoreFirmwareFetch()` / `createFirmwareFetchEnvironment(options?)`** (or `renderRsg(ui, { runtime: { firmwareFetch: true } })`): Opt-in strict Roku OS 16.0.4 firmware `fetch` compatibility mode catching Web-vs-device bugs in CI:
   - Case-sensitive `Headers` returning `undefined` (not `null`) on missing keys, insert-if-absent `append()`, plain-Array `keys()`/`values()`, and no `entries`/`forEach`/`Symbol.iterator`.
   - `Response.blob()` resolving an `ArrayBuffer` (no `Blob`), `Response.error === ""`, single-read body guard, and `SyntaxError` rejection on invalid JSON.
