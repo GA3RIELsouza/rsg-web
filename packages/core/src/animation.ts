@@ -1,4 +1,4 @@
-import { parseRsgColor } from "./color";
+import { parseRsgColor } from "./color.js";
 
 export interface AnimatableNode {
   ref: object;

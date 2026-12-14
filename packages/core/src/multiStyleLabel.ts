@@ -1,21 +1,21 @@
 import { defaultLineSpacing } from "@roku-sdk/text-layout";
 
-import { parseRsgColor } from "./color";
+import { parseRsgColor } from "./color.js";
 import {
   DEFAULT_SYSTEM_FONT_FAMILY,
   resolveFontProp,
   resolveSimpleLabelFont,
   type FontLoadErrorHandler,
   type ResolvedFontStyle,
-} from "./fonts";
-import type { HostNode, HostPropValue } from "./nodes";
-import type { PosterFieldDispatcher } from "./poster";
+} from "./fonts.js";
+import type { HostNode, HostPropValue } from "./nodes.js";
+import type { PosterFieldDispatcher } from "./poster.js";
 import {
   createTextMeasurer,
   normalizeEllipsizeOnBoundary,
   normalizePuaGlyphs,
   type TextMeasurer,
-} from "./textLayout";
+} from "./textLayout.js";
 
 export interface MultiStyleDrawingStyle {
   fontSize?: number;

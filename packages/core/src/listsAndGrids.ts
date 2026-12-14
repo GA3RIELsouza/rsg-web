@@ -1,10 +1,10 @@
 import type { RemoteKeyName } from "@roku-sdk/interfaces";
 
-import { resolveAssetUrl } from "./assets";
-import { parseRsgColor } from "./color";
-import { DEFAULT_SYSTEM_FONT_FAMILY, resolveFontProp } from "./fonts";
-import type { HostNode, HostPropValue } from "./nodes";
-import { DEFAULT_STAGE_WIDTH } from "./stage";
+import { resolveAssetUrl } from "./assets.js";
+import { parseRsgColor } from "./color.js";
+import { DEFAULT_SYSTEM_FONT_FAMILY, resolveFontProp } from "./fonts.js";
+import type { HostNode, HostPropValue } from "./nodes.js";
+import { DEFAULT_STAGE_WIDTH } from "./stage.js";
 
 export const LIST_AND_GRID_VISUAL_TAGS = new Set<string>([
   "labelList",

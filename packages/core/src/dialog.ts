@@ -1,7 +1,7 @@
 import type { RemoteKeyName, VoiceInputParams } from "@roku-sdk/interfaces";
 
-import { resolveAssetUrl } from "./assets";
-import { parseRsgColor } from "./color";
+import { resolveAssetUrl } from "./assets.js";
+import { parseRsgColor } from "./color.js";
 import {
   applyVoiceRegexFilter,
   BUILTIN_FULL_KEYBOARD_KDF,
@@ -16,10 +16,10 @@ import {
   type KeyboardPaletteColors,
   type ResolvedGridKey,
   type ResolvedKeyGridLayout,
-} from "./keyboards";
-import { parseMultiStyleMarkup, type MultiStyleDrawingStyle } from "./multiStyleLabel";
-import { subscribeRuntimeVoiceInput } from "./runtime/shims";
-import { DEFAULT_STAGE_WIDTH } from "./stage";
+} from "./keyboards.js";
+import { parseMultiStyleMarkup, type MultiStyleDrawingStyle } from "./multiStyleLabel.js";
+import { subscribeRuntimeVoiceInput } from "./runtime/shims.js";
+import { DEFAULT_STAGE_WIDTH } from "./stage.js";
 
 export interface DialogTreeNode {
   ref: object;

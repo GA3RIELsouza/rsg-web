@@ -1,4 +1,4 @@
-import { resolveAssetUrl } from "./assets";
+import { resolveAssetUrl } from "./assets.js";
 
 export interface ResolvedFontStyle {
   fontFamily: string;

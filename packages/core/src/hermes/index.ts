@@ -7,7 +7,7 @@ export {
   type HeadlessHermesReport,
   type HeadlessHermesSerializedNode,
   type HeadlessHermesTestCaseResult,
-} from "./host";
+} from "./host.js";
 export {
   ROKU_OS_16_FORBIDDEN_GLOBALS,
   ROKU_OS_16_GLOBAL_KEYS,
@@ -18,4 +18,4 @@ export {
   ROKU_OS_16_NAMESPACE_KEYS,
   ROKU_OS_16_UNSUPPORTED_BUILTINS,
   type RokuHermesRuntimeProfile,
-} from "./profile";
+} from "./profile.js";

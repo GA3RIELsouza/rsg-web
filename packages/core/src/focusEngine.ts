@@ -1,6 +1,6 @@
 import type { RemoteKeyName } from "@roku-sdk/interfaces";
 
-import type { HostNode } from "./nodes";
+import type { HostNode } from "./nodes.js";
 
 export const KEY_HANDLER_TAGS = new Set<string>(["key-handler", "keyHandler"]);
 export const FOCUSABLE_TAGS = new Set<string>(["focusable"]);

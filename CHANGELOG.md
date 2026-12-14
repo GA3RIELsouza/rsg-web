@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-14
+
+### Fixed
+
+- **@rsg-web/core**
+  - Added explicit `.js` extensions to all 226 relative ESM imports across `packages/core/src/**` so `@rsg-web/core` and `@rsg-web/core/hermes` load directly in native Node.js ESM (fixing `ERR_MODULE_NOT_FOUND` on `rsg-web hermes check` / `run`).
+  - Preserved `setImmediate` / `clearImmediate` inside `generateHeadlessHermesHostPrelude()` when running under desktop Hermes 0.12.0 without an engine microtask queue (`HermesInternal.useEngineQueue() === false`), preventing `InternalBytecode.js` `Promise` from throwing `ReferenceError: Property 'setImmediate' doesn't exist` while continuing to mask all other forbidden browser/Node/ES2023+ globals.
+  - Added `trackPromise()` / `waitForPending()` on `__rsgHermesHost` so async `run()` / `runTest()` promises settle before `finalizeAndPrintReport()` emits the final report.
+- **@rsg-web/vite-plugin**
+  - Added `downlevelCodeForHermes()` (powered by `@babel/preset-env` with `class`, class-field, private-method, and `async`-to-generator transforms, excluding `regeneratorRuntime`) and applied it inside `bundleRsgForHermes()` so RSG 2.0 apps using ES6 `class` and `async`/`await` compile cleanly under Hermes 0.12.0 (`hermesc` / `hermes`).
+  - Awaited pending async script promises in `runHermesSmoke()` before flushing timers and printing the structured JSON report.
+
 ## [0.1.0] - 2026-12-14
 
 Initial public preview release covering Phases 0–21 targeting `@roku-sdk/*` `2.20.0` (with Phases 14–18 and 20–21 hardware-validated against Roku OS 16.0.4).
@@ -128,5 +140,6 @@ Initial public preview release covering Phases 0–21 targeting `@roku-sdk/*` `2
   - Added interactive `?scene=grid` (`@roku-sdk/flex-grid` with clipping, smooth scroll, and zoom-focus `gridEngineScaleTween`) and `?scene=slideshow` (`@roku-sdk/slideshow` with `DefaultChevrons` and `DefaultDotIndicator`) routes, expanded `?scene=showcase` with Phase 4 primitive panels, and extended Playwright 1920×1080 visual regression tests (5 specs, 9 golden snapshots).
   - GitHub Actions CI (`.github/workflows/ci.yml`) and tag-triggered npm release workflow (`.github/workflows/release.yml`).
 
-[Unreleased]: https://github.com/GA3RIELsouza/rsg-web/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/GA3RIELsouza/rsg-web/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/GA3RIELsouza/rsg-web/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/GA3RIELsouza/rsg-web/releases/tag/v0.1.0

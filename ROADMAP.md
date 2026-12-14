@@ -228,12 +228,12 @@ Goal: Keep Vite + V8/Chromium for fast interactive browser preview, HMR, Dev HUD
 - [x] Headless Hermes smoke/integration test runner for PC/CI (`rsg-web hermes run` / `runHermesSmoke`) that bundles consumer RSG 2.0 apps/scripts, optionally compiles to `.hbc`, boots them under real native `hermes` JS semantics (`HermesInternal`, GC/heap behavior, ES stdlib coverage), and reports structured pass/fail results (human-readable or `--json`) alongside Vitest
 - [x] **Mandatory Hardware Validation Gate:** Ran a clean-room JS environment probe on a real Roku OS 16.0.4 TV on the LAN capturing exact Hermes runtime properties (`OSS Release Version: "0.12.0"`, `Bytecode Version: 96`, `GC: "hades (incremental)"`), 14 `HermesInternal` keys, 87 `globalThis` keys, 25 `globalThis.roku` keys, and verified `checkHermesBytecode` against real open-source `hermes-compiler` `hermesc` on `examples/hello-rsg`
 
-## Release — `v0.1.0` Public Launch (Next Priority)
+## Release — `v0.1.0` Public Launch (Complete)
 
 - [x] Consolidate Phases 0–21 release notes into `## [0.1.0]` in `CHANGELOG.md`
 - [x] Run outside-monorepo tarball install smoke test (`pnpm pack` → clean temp consumer install → `rsg-web init`, `rsg-web preview`, `vitest run`)
-- [ ] Verify green GitHub Actions across Node 22/24 + Ubuntu Playwright visual regression on `main`
-- [ ] Run `Release` workflow dispatch with `dry_run: true`, then tag `v0.1.0` to publish `@rsg-web/core` and `@rsg-web/vite-plugin` to npm
+- [x] Verify green GitHub Actions across Node 22/24 + Ubuntu Playwright visual regression on `main`
+- [x] Run `Release` workflow dispatch with `dry_run: true`, then tag `v0.1.0` to publish `@rsg-web/core` and `@rsg-web/vite-plugin` to npm
 
 ## Post-`v0.1.0` — Ecosystem Ideas (Exploratory)
 

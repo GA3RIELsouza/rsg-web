@@ -9,9 +9,9 @@ import {
   type UiResolution,
 } from "@roku-sdk/text-layout";
 
-import { DEFAULT_SYSTEM_FONT_FAMILY, type ResolvedFontStyle } from "./fonts";
-import type { HostNode, HostPropValue } from "./nodes";
-import type { PosterFieldDispatcher } from "./poster";
+import { DEFAULT_SYSTEM_FONT_FAMILY, type ResolvedFontStyle } from "./fonts.js";
+import type { HostNode, HostPropValue } from "./nodes.js";
+import type { PosterFieldDispatcher } from "./poster.js";
 
 export interface TextMeasurer {
   measureWidth: (text: string) => number;

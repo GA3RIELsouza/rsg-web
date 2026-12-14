@@ -96,6 +96,7 @@ export {
 export {
   bundleRsgForHermes,
   checkHermesBytecode,
+  downlevelCodeForHermes,
   findHermesBinary,
   findHermescBinary,
   formatHermesCheckSummary,

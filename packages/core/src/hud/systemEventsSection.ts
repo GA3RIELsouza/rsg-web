@@ -15,7 +15,7 @@ import {
   subscribeRuntimeSystemEvents,
   subscribeSignalBeacons,
   subscribeSpeechLog,
-} from "../runtime/shims";
+} from "../runtime/shims.js";
 
 export interface SystemEventsSectionHandle {
   element: HTMLDivElement;

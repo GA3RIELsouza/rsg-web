@@ -1,5 +1,5 @@
-import type { HostNode } from "./nodes";
-import { syncNodeTransform } from "./nodes";
+import type { HostNode } from "./nodes.js";
+import { syncNodeTransform } from "./nodes.js";
 
 export interface BoundingRect {
   x: number;

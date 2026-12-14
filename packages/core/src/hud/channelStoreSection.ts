@@ -1,7 +1,7 @@
 import {
   createSampleChannelStoreCatalog,
   type ChannelStoreController,
-} from "../channelStore";
+} from "../channelStore.js";
 
 export interface ChannelStoreSectionHandle {
   element: HTMLDivElement;

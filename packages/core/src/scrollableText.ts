@@ -1,12 +1,12 @@
-import { resolveAssetUrl } from "./assets";
-import { parseRsgColor } from "./color";
+import { resolveAssetUrl } from "./assets.js";
+import { parseRsgColor } from "./color.js";
 import {
   DEFAULT_SYSTEM_FONT_FAMILY,
   resolveFontProp,
   type FontLoadErrorHandler,
-} from "./fonts";
-import type { HostNode } from "./nodes";
-import { computeLabelLayout } from "./textLayout";
+} from "./fonts.js";
+import type { HostNode } from "./nodes.js";
+import { computeLabelLayout } from "./textLayout.js";
 
 const DEFAULT_LINE_SPACING = 8;
 const SCROLLBAR_WIDTH = 10;

@@ -6,9 +6,9 @@ import {
   resolveFontProp,
   waitForFontReady,
   type ResolvedFontStyle,
-} from "../fonts";
-import type { HostNode } from "../nodes";
-import { estimateTextWidth, normalizePuaGlyphs } from "../textLayout";
+} from "../fonts.js";
+import type { HostNode } from "../nodes.js";
+import { estimateTextWidth, normalizePuaGlyphs } from "../textLayout.js";
 
 export interface FontMeasureHostContext {
   resolveFontNode: (ref: TmNodeRef) => HostNode | undefined;

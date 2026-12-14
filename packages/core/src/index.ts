@@ -1,4 +1,4 @@
-import "./runtime/autoInstall";
+import "./runtime/autoInstall.js";
 
 export {
   adaptAnchorNodeToComponent,
@@ -11,15 +11,15 @@ export {
   type AnchorNodeTupleLike,
   type PreviewRootComponent,
   type PreviewRootProps,
-} from "./anchorNode";
+} from "./anchorNode.js";
 export {
   createAnimationController,
   interpolateColorHsv,
   type AnimatableNode,
   type AnimationController,
   type AnimationHostCallbacks,
-} from "./animation";
-export { resolveAssetUrl } from "./assets";
+} from "./animation.js";
+export { resolveAssetUrl } from "./assets.js";
 export {
   createAudioController,
   type AudioController,
@@ -28,14 +28,14 @@ export {
   type AudioPlaybackState,
   type AudioTestHandle,
   type AudioTestSnapshot,
-} from "./audio";
+} from "./audio.js";
 export {
   cleanupBoundingTracker,
   measureBoundingTrackerRect,
   syncBoundingTracker,
   type BoundingTrackerContext,
-} from "./boundingTracker";
-export { syncBusySpinnerNode } from "./busySpinner";
+} from "./boundingTracker.js";
+export { syncBusySpinnerNode } from "./busySpinner.js";
 export {
   applyHudStateToMountOptions,
   captureHudState,
@@ -48,8 +48,8 @@ export {
   type MountHudOptions,
   type MountRsgAppHmrOptions,
   type MountRsgAppOptions,
-} from "./bootstrap";
-export { parseRsgColor } from "./color";
+} from "./bootstrap.js";
+export { parseRsgColor } from "./color.js";
 export {
   CHANNEL_STORE_TAGS,
   createChannelStoreController,
@@ -76,7 +76,7 @@ export {
   type ChannelStoreStoreCredStatus,
   type ChannelStoreUserData,
   type ChannelStoreUserRegionData,
-} from "./channelStore";
+} from "./channelStore.js";
 export {
   CONTROL_AND_PANEL_VISUAL_TAGS,
   createControlsAndPanelsController,
@@ -87,7 +87,7 @@ export {
   type ControlPanelFieldDispatcher,
   type ControlsAndPanelsController,
   type ControlsAndPanelsControllerOptions,
-} from "./controlsAndPanels";
+} from "./controlsAndPanels.js";
 export {
   createDiagnosticsCollector,
   type DiagnosticsCollector,
@@ -96,7 +96,7 @@ export {
   type RuntimeDiagnosticCategory,
   type RuntimeDiagnosticInput,
   type RuntimeDiagnosticSeverity,
-} from "./diagnostics";
+} from "./diagnostics.js";
 export {
   createDialogManager,
   DIALOG_NODE_TAGS,
@@ -105,14 +105,14 @@ export {
   type DialogManager,
   type DialogManagerOptions,
   type DialogTreeNode,
-} from "./dialog";
-export { applyEffectStyles, type EffectProps } from "./effect";
+} from "./dialog.js";
+export { applyEffectStyles, type EffectProps } from "./effect.js";
 export {
   createErrorOverlay,
   normalizeOverlayError,
   type ErrorOverlayHandle,
   type ErrorOverlayOptions,
-} from "./errorOverlay";
+} from "./errorOverlay.js";
 export {
   createSceneGraphFocusEngine,
   FOCUSABLE_GROUP_TAGS,
@@ -124,7 +124,7 @@ export {
   type SceneGraphFocusEngine,
   type SceneGraphFocusEngineOptions,
   type SceneGraphKeyDispatchResult,
-} from "./focusEngine";
+} from "./focusEngine.js";
 export {
   DEFAULT_SYSTEM_FONT_FAMILY,
   registerFontFace,
@@ -133,7 +133,7 @@ export {
   waitForFontReady,
   type FontLoadErrorHandler,
   type ResolvedFontStyle,
-} from "./fonts";
+} from "./fonts.js";
 export {
   generateHeadlessHermesHostPrelude,
   HERMES_REPORT_PREFIX,
@@ -152,7 +152,7 @@ export {
   type HeadlessHermesSerializedNode,
   type HeadlessHermesTestCaseResult,
   type RokuHermesRuntimeProfile,
-} from "./hermes/index";
+} from "./hermes/index.js";
 export {
   attachDevHud,
   DEFAULT_DEVICE_PROFILES,
@@ -163,7 +163,7 @@ export {
   type DevHudTab,
   type DeviceProfilePreset,
   type StageResolutionPreset,
-} from "./hud";
+} from "./hud.js";
 export {
   createKeyboardFocusBridge,
   DEFAULT_KEY_MAP,
@@ -175,8 +175,8 @@ export {
   type KeyboardFocusBridge,
   type KeyboardFocusBridgeOptions,
   type SceneGraphKeyHost,
-} from "./input/focusBridge";
-export { createStringInterner } from "./interner";
+} from "./input/focusBridge.js";
+export { createStringInterner } from "./interner.js";
 export {
   applyVoiceRegexFilter,
   buildKeyGridLayout,
@@ -218,7 +218,7 @@ export {
   type ResolvedGridKey,
   type ResolvedKeyGridLayout,
   type TextEditBoxRenderOptions,
-} from "./keyboards";
+} from "./keyboards.js";
 export {
   cleanupLayoutGroup,
   measureNodeInParent,
@@ -226,7 +226,7 @@ export {
   measureNodeLocalBounds,
   syncLayoutGroup,
   type BoundingRect,
-} from "./layoutGroup";
+} from "./layoutGroup.js";
 export {
   ARRAY_GRID_SUBTYPE_TAGS,
   createListsAndGridsController,
@@ -236,8 +236,8 @@ export {
   type ListGridFieldDispatcher,
   type ListsAndGridsController,
   type ListsAndGridsControllerOptions,
-} from "./listsAndGrids";
-export { cleanupMaskGroup, isOpenGlGraphicsPlatform, syncMaskGroup } from "./maskGroup";
+} from "./listsAndGrids.js";
+export { cleanupMaskGroup, isOpenGlGraphicsPlatform, syncMaskGroup } from "./maskGroup.js";
 export {
   createMediaHelpersController,
   isMediaHelperTag,
@@ -249,7 +249,7 @@ export {
   type MediaHelpersControllerOptions,
   type SoundEffectLoadStatus,
   type SoundEffectState,
-} from "./mediaHelpers";
+} from "./mediaHelpers.js";
 export {
   cleanupMultiStyleLabelState,
   computeMultiStyleLayout,
@@ -260,7 +260,7 @@ export {
   type MultiStyleLine,
   type ParsedStyleSegment,
   type StyledTextRun,
-} from "./multiStyleLabel";
+} from "./multiStyleLabel.js";
 export {
   cleanupHostNode,
   createHostNode,
@@ -274,13 +274,13 @@ export {
   type HostNode,
   type HostPropValue,
   type SyncNodeContext,
-} from "./nodes";
+} from "./nodes.js";
 export {
   syncPosterNode,
   type PosterAssetErrorHandler,
   type PosterAssetErrorInfo,
   type PosterLikeNode,
-} from "./poster";
+} from "./poster.js";
 export {
   createFirmwareFetchEnvironment,
   installFirmwareFetch,
@@ -289,11 +289,11 @@ export {
   type FirmwareFetchEnvironment,
   type FirmwareFetchError,
   type FirmwareFetchOptions,
-} from "./runtime/firmwareFetch";
+} from "./runtime/firmwareFetch.js";
 export {
   registerFontMeasureHost,
   type FontMeasureHostContext,
-} from "./runtime/fontMeasure";
+} from "./runtime/fontMeasure.js";
 export {
   clearDevConsoleLogs,
   clearRecordedBeacons,
@@ -363,7 +363,7 @@ export {
   type UnsupportedSingletonEvent,
   type UnsupportedSingletonListener,
   type VirtualFileSystemHandle,
-} from "./runtime/shims";
+} from "./runtime/shims.js";
 export {
   captureStageScreenshot,
   downloadStageScreenshot,
@@ -372,15 +372,15 @@ export {
   type StageScreenshotFormat,
   type StageScreenshotOptions,
   type StageScreenshotResult,
-} from "./screenshot";
+} from "./screenshot.js";
 export {
   cleanupScrollableTextNode,
   getScrollableTextState,
   scrollScrollableTextBy,
   setScrollableTextOffset,
   syncScrollableTextNode,
-} from "./scrollableText";
-export { stopScrollingLabel, syncScrollingLabel } from "./scrollingLabel";
+} from "./scrollableText.js";
+export { stopScrollingLabel, syncScrollingLabel } from "./scrollingLabel.js";
 export {
   cleanupLabelState,
   computeLabelLayout,
@@ -390,7 +390,7 @@ export {
   syncLabelLayoutDom,
   type LabelLayoutResult,
   type TextMeasurer,
-} from "./textLayout";
+} from "./textLayout.js";
 export {
   createStage,
   DEFAULT_STAGE_HEIGHT,
@@ -399,20 +399,20 @@ export {
   HD_STAGE_WIDTH,
   type StageHandle,
   type StageOptions,
-} from "./stage";
-export { createBrowserTransactionApi, type BrowserTransactionApi } from "./transaction";
+} from "./stage.js";
+export { createBrowserTransactionApi, type BrowserTransactionApi } from "./transaction.js";
 export {
   createDomTreeHost,
   type DomTreeHost,
   type DomTreeHostOptions,
   type DomTreeHostStats,
-} from "./treeApi";
+} from "./treeApi.js";
 export {
   createTweenController,
   TWEEN_NODE_TAGS,
   type TweenController,
   type TweenHostCallbacks,
-} from "./tweens";
+} from "./tweens.js";
 export {
   createVideoController,
   STANDARD_VIDEO_ERROR_MESSAGES,
@@ -435,7 +435,7 @@ export {
   type VideoTimedMetaData,
   type VideoTimedMetaData2,
   type VideoTrickPlayMode,
-} from "./video";
+} from "./video.js";
 export {
   createDashJsAdapter,
   createHlsJsAdapter,
@@ -457,4 +457,4 @@ export {
   type VideoStreamingAdapter,
   type VideoStreamingSegment,
   type VideoSubtitleTrack,
-} from "./videoAdapters";
+} from "./videoAdapters.js";

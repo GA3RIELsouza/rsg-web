@@ -1,6 +1,6 @@
-import { resolveAssetUrl } from "./assets";
-import { parseRsgColor } from "./color";
-import type { HostNode } from "./nodes";
+import { resolveAssetUrl } from "./assets.js";
+import { parseRsgColor } from "./color.js";
+import type { HostNode } from "./nodes.js";
 
 const DEFAULT_SPINNER_SIZE = 120;
 const styledDocs = new WeakSet<Document>();

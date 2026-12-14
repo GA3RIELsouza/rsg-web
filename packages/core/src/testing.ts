@@ -1,4 +1,4 @@
-import "./runtime/autoInstall";
+import "./runtime/autoInstall.js";
 
 import type {
   AppBeaconName,
@@ -11,20 +11,20 @@ import type {
 import type { JSX } from "@roku-sdk/solid";
 import { createSignal, type Accessor, type Setter } from "solid-js";
 
-import type { AudioTestHandle } from "./audio";
+import type { AudioTestHandle } from "./audio.js";
 import {
   mountRsgApp,
   type MountedRsgApp,
   type MountHudOptions,
   type MountRsgAppOptions,
-} from "./bootstrap";
-import type { ChannelStoreController, ChannelStoreFixtures } from "./channelStore";
-import type { DevHudHandle } from "./hud";
+} from "./bootstrap.js";
+import type { ChannelStoreController, ChannelStoreFixtures } from "./channelStore.js";
+import type { DevHudHandle } from "./hud.js";
 import {
   createKeyboardFocusBridge,
   type KeyboardFocusBridge,
-} from "./input/focusBridge";
-import type { HostNode } from "./nodes";
+} from "./input/focusBridge.js";
+import type { HostNode } from "./nodes.js";
 import {
   createFirmwareFetchEnvironment,
   installFirmwareFetch,
@@ -33,7 +33,7 @@ import {
   type FirmwareFetchEnvironment,
   type FirmwareFetchError,
   type FirmwareFetchOptions,
-} from "./runtime/firmwareFetch";
+} from "./runtime/firmwareFetch.js";
 import {
   clearDevConsoleLogs,
   clearRecordedBeacons,
@@ -60,12 +60,12 @@ import {
   type RuntimeLifecycleState,
   type SignalBeaconRecord,
   type SpeechLogEntry,
-} from "./runtime/shims";
+} from "./runtime/shims.js";
 import {
   DEFAULT_STAGE_HEIGHT,
   DEFAULT_STAGE_WIDTH,
   type StageHandle,
-} from "./stage";
+} from "./stage.js";
 import {
   getActiveFakeClock,
   installFakeClock,
@@ -74,9 +74,9 @@ import {
   type FakeClockHandle,
   type FakeClockOptions,
   type RunAllTimersAndFramesOptions,
-} from "./testingClock";
-import type { DomTreeHost } from "./treeApi";
-import type { VideoTestHandle } from "./video";
+} from "./testingClock.js";
+import type { DomTreeHost } from "./treeApi.js";
+import type { VideoTestHandle } from "./video.js";
 
 export {
   clearDevConsoleLogs,

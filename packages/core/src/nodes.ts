@@ -1,22 +1,22 @@
-import { syncBusySpinnerNode } from "./busySpinner";
-import { parseRsgColor } from "./color";
-import { applyEffectStyles } from "./effect";
+import { syncBusySpinnerNode } from "./busySpinner.js";
+import { parseRsgColor } from "./color.js";
+import { applyEffectStyles } from "./effect.js";
 import {
   DEFAULT_SYSTEM_FONT_FAMILY,
   resolveFontProp,
   resolveSimpleLabelFont,
   type FontLoadErrorHandler,
   type ResolvedFontStyle,
-} from "./fonts";
-import { cleanupMultiStyleLabelState, syncMultiStyleLabelDom } from "./multiStyleLabel";
+} from "./fonts.js";
+import { cleanupMultiStyleLabelState, syncMultiStyleLabelDom } from "./multiStyleLabel.js";
 import {
   syncPosterNode,
   type PosterAssetErrorHandler,
   type PosterFieldDispatcher,
-} from "./poster";
-import { cleanupScrollableTextNode, syncScrollableTextNode } from "./scrollableText";
-import { stopScrollingLabel, syncScrollingLabel } from "./scrollingLabel";
-import { cleanupLabelState, createTextMeasurer, syncLabelLayoutDom } from "./textLayout";
+} from "./poster.js";
+import { cleanupScrollableTextNode, syncScrollableTextNode } from "./scrollableText.js";
+import { stopScrollingLabel, syncScrollingLabel } from "./scrollingLabel.js";
+import { cleanupLabelState, createTextMeasurer, syncLabelLayoutDom } from "./textLayout.js";
 
 export const METADATA_NODE_TAGS = new Set<string>([
   "font",

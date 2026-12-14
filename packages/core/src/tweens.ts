@@ -1,6 +1,6 @@
-import type { AnimationController } from "./animation";
-import type { HostNode } from "./nodes";
-import type { PosterFieldDispatcher } from "./poster";
+import type { AnimationController } from "./animation.js";
+import type { HostNode } from "./nodes.js";
+import type { PosterFieldDispatcher } from "./poster.js";
 
 export const TWEEN_NODE_TAGS = new Set<string>([
   "gridTween",

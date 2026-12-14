@@ -1,9 +1,9 @@
 import { GraphicsPlatform, RuntimeInterfaces, type DeviceInfo } from "@roku-sdk/interfaces";
 
-import { resolveAssetUrl } from "./assets";
-import { measureNodeLocalBounds } from "./layoutGroup";
-import type { HostNode } from "./nodes";
-import type { PosterFieldDispatcher } from "./poster";
+import { resolveAssetUrl } from "./assets.js";
+import { measureNodeLocalBounds } from "./layoutGroup.js";
+import type { HostNode } from "./nodes.js";
+import type { PosterFieldDispatcher } from "./poster.js";
 
 interface MaskLoadState {
   uri: string;

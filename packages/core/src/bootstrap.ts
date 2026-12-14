@@ -1,4 +1,4 @@
-import "./runtime/autoInstall";
+import "./runtime/autoInstall.js";
 
 import { registerInternStringApi } from "@roku-sdk/common/string-interner";
 import { registerPreCommitHook, registerTransactionApi } from "@roku-sdk/common/transaction";
@@ -8,31 +8,31 @@ import { provideRenderAnchor } from "@roku-sdk/solid/internal";
 import { makeStructuredDataHandler } from "@roku-sdk/ts-core";
 import { createComponent } from "solid-js";
 
-import type { ChannelStoreFixtures } from "./channelStore";
-import type { DiagnosticsOptions } from "./diagnostics";
+import type { ChannelStoreFixtures } from "./channelStore.js";
+import type { DiagnosticsOptions } from "./diagnostics.js";
 import {
   createErrorOverlay,
   normalizeOverlayError,
   type ErrorOverlayHandle,
-} from "./errorOverlay";
+} from "./errorOverlay.js";
 import {
   attachDevHud,
   type DevHudHandle,
   type DevHudOptions,
   type DevHudStateSnapshot,
-} from "./hud";
-import { createStringInterner } from "./interner";
-import { registerFontMeasureHost } from "./runtime/fontMeasure";
+} from "./hud.js";
+import { createStringInterner } from "./interner.js";
+import { registerFontMeasureHost } from "./runtime/fontMeasure.js";
 import {
   installRuntimeShims,
   subscribeUnsupportedSingletons,
   updateRuntimeResolution,
   type RuntimeShimOptions,
-} from "./runtime/shims";
-import { createStage, type StageHandle, type StageOptions } from "./stage";
-import { createBrowserTransactionApi } from "./transaction";
-import { createDomTreeHost, type DomTreeHost } from "./treeApi";
-import type { VideoStreamingAdapter } from "./videoAdapters";
+} from "./runtime/shims.js";
+import { createStage, type StageHandle, type StageOptions } from "./stage.js";
+import { createBrowserTransactionApi } from "./transaction.js";
+import { createDomTreeHost, type DomTreeHost } from "./treeApi.js";
+import type { VideoStreamingAdapter } from "./videoAdapters.js";
 
 export type MountHudOptions = Omit<DevHudOptions, "stage" | "host">;
 

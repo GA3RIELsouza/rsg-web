@@ -1,4 +1,4 @@
-import type { HostNode } from "./nodes";
+import type { HostNode } from "./nodes.js";
 
 export const CHANNEL_STORE_TAGS = new Set<string>([
   "channelStoreExt",

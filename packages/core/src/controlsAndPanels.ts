@@ -1,11 +1,11 @@
 import type { RemoteKeyName } from "@roku-sdk/interfaces";
 
-import { resolveAssetUrl } from "./assets";
-import { parseRsgColor } from "./color";
-import { DEFAULT_SYSTEM_FONT_FAMILY, resolveFontProp } from "./fonts";
-import { isArrayGridTag } from "./listsAndGrids";
-import { syncNodeTransform, type HostNode, type HostPropValue } from "./nodes";
-import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH } from "./stage";
+import { resolveAssetUrl } from "./assets.js";
+import { parseRsgColor } from "./color.js";
+import { DEFAULT_SYSTEM_FONT_FAMILY, resolveFontProp } from "./fonts.js";
+import { isArrayGridTag } from "./listsAndGrids.js";
+import { syncNodeTransform, type HostNode, type HostPropValue } from "./nodes.js";
+import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH } from "./stage.js";
 
 export const CONTROL_AND_PANEL_VISUAL_TAGS = new Set<string>([
   "button",

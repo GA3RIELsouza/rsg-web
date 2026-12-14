@@ -1,8 +1,8 @@
 import { RemoteKey, type RemoteKeyEvent, type RemoteKeyName } from "@roku-sdk/interfaces";
 
-import { isTextInputKeyboardTag } from "../keyboards";
-import type { HostNode } from "../nodes";
-import type { SceneGraphKeyDispatchResult } from "../focusEngine";
+import { isTextInputKeyboardTag } from "../keyboards.js";
+import type { HostNode } from "../nodes.js";
+import type { SceneGraphKeyDispatchResult } from "../focusEngine.js";
 
 export type KeyboardBridgeEventSource = "keyboard" | "programmatic";
 

@@ -1,4 +1,4 @@
-import { getRuntimeRegistry } from "../runtime/shims";
+import { getRuntimeRegistry } from "../runtime/shims.js";
 
 export interface RegistryTabHandle {
   element: HTMLDivElement;

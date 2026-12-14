@@ -1,13 +1,13 @@
-import { resolveAssetUrl } from "./assets";
-import type { HostPropValue } from "./nodes";
+import { resolveAssetUrl } from "./assets.js";
+import type { HostPropValue } from "./nodes.js";
 import {
   STANDARD_VIDEO_ERROR_MESSAGES,
   type InjectTimedMetaDataOptions,
   type VideoBufferingStatus,
   type VideoPlaybackState,
   type VideoTimedMetaData,
-} from "./video";
-import type { VideoStreamInfo, VideoStreamingSegment } from "./videoAdapters";
+} from "./video.js";
+import type { VideoStreamInfo, VideoStreamingSegment } from "./videoAdapters.js";
 
 export interface AudioContentChildLike {
   tag: string;

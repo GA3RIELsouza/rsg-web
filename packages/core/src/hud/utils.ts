@@ -1,4 +1,4 @@
-import type { HostNode } from "../nodes";
+import type { HostNode } from "../nodes.js";
 
 export function findFocusedNode(node: HostNode): HostNode | null {
   if (node.focused) {

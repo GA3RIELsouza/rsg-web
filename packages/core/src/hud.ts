@@ -5,34 +5,34 @@ import {
   type RemoteKeyName,
 } from "@roku-sdk/interfaces";
 
-import { createDeepLinkSection } from "./hud/deepLinkSection";
-import { createDiagnosticsTab } from "./hud/diagnosticsTab";
-import { createFocusTab } from "./hud/focusTab";
-import { createInspectorTab } from "./hud/inspectorTab";
-import { createRegistryTab } from "./hud/registryTab";
-import { createSafeAreaOverlay } from "./hud/safeAreaOverlay";
-import { createShortcutsSection } from "./hud/shortcuts";
-import { findFocusedNode, isNodeInTree } from "./hud/utils";
-import type { KeyboardFocusBridge } from "./input/focusBridge";
-import { measureNodeInStage } from "./layoutGroup";
-import type { HostNode } from "./nodes";
+import { createDeepLinkSection } from "./hud/deepLinkSection.js";
+import { createDiagnosticsTab } from "./hud/diagnosticsTab.js";
+import { createFocusTab } from "./hud/focusTab.js";
+import { createInspectorTab } from "./hud/inspectorTab.js";
+import { createRegistryTab } from "./hud/registryTab.js";
+import { createSafeAreaOverlay } from "./hud/safeAreaOverlay.js";
+import { createShortcutsSection } from "./hud/shortcuts.js";
+import { findFocusedNode, isNodeInTree } from "./hud/utils.js";
+import type { KeyboardFocusBridge } from "./input/focusBridge.js";
+import { measureNodeInStage } from "./layoutGroup.js";
+import type { HostNode } from "./nodes.js";
 import {
   getRuntimeDeviceInfo,
   updateRuntimeDeviceInfo,
   updateRuntimeResolution,
-} from "./runtime/shims";
+} from "./runtime/shims.js";
 import {
   downloadStageScreenshot,
   type StageScreenshotDownloadResult,
-} from "./screenshot";
+} from "./screenshot.js";
 import {
   DEFAULT_STAGE_HEIGHT,
   DEFAULT_STAGE_WIDTH,
   HD_STAGE_HEIGHT,
   HD_STAGE_WIDTH,
   type StageHandle,
-} from "./stage";
-import type { DomTreeHost } from "./treeApi";
+} from "./stage.js";
+import type { DomTreeHost } from "./treeApi.js";
 
 export interface DeviceProfilePreset {
   id: string;

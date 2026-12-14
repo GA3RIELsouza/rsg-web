@@ -1,11 +1,11 @@
 import type { RemoteKeyName, VoiceInputParams } from "@roku-sdk/interfaces";
 
-import { resolveAssetUrl } from "./assets";
-import { parseRsgColor } from "./color";
-import { DEFAULT_SYSTEM_FONT_FAMILY } from "./fonts";
-import type { HostNode, HostPropValue } from "./nodes";
-import { getRuntimeFileSystem, subscribeRuntimeVoiceInput } from "./runtime/shims";
-import { DEFAULT_STAGE_WIDTH } from "./stage";
+import { resolveAssetUrl } from "./assets.js";
+import { parseRsgColor } from "./color.js";
+import { DEFAULT_SYSTEM_FONT_FAMILY } from "./fonts.js";
+import type { HostNode, HostPropValue } from "./nodes.js";
+import { getRuntimeFileSystem, subscribeRuntimeVoiceInput } from "./runtime/shims.js";
+import { DEFAULT_STAGE_WIDTH } from "./stage.js";
 
 export const KEYBOARD_VISUAL_TAGS = new Set<string>([
   "dynamicKeyboard",

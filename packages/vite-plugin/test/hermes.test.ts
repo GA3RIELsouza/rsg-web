@@ -7,6 +7,7 @@ import { runCli } from "../src/cli";
 import {
   bundleRsgForHermes,
   checkHermesBytecode,
+  downlevelCodeForHermes,
   findHermesBinary,
   findHermescBinary,
   formatHermesCheckSummary,
@@ -406,5 +407,69 @@ describe("Phase 21 — Headless Native Hermes PC/CI Compatibility Runner", () =>
     } finally {
       logSpy.mockRestore();
     }
+  });
+
+  it("downlevels ES6 classes and async/await to Hermes 0.12.0-compatible functions and generators without regeneratorRuntime", async () => {
+    const sample = `
+      var CacheDeToken = class {
+        #secret = "tok";
+        value = "init";
+        async load(prefix) {
+          const resolved = await Promise.resolve(prefix ?? "default");
+          return resolved + ":" + this.#secret + ":" + this.value;
+        }
+      };
+      class SubCache extends CacheDeToken {}
+      const pedido = (async () => {
+        const c = new SubCache();
+        return await c.load("roku");
+      })();
+      globalThis.__hermesDownlevelResult = pedido;
+    `;
+
+    const downleveled = downlevelCodeForHermes(sample, "test.hermes.js");
+    // Strip string literals before asserting no ES6 class or async syntax remains (Babel's
+    // _classCallCheck helper includes the literal "Cannot call a class as a function").
+    const stripStrings = (src: string) => src.replace(/(["'])(?:\\.|(?!\1).)*\1/g, '""');
+    const stripped = stripStrings(downleveled);
+    expect(stripped).not.toMatch(/\bclass\s+[A-Za-z_$]/);
+    expect(stripped).not.toMatch(/=\s*class\b/);
+    expect(stripped).not.toMatch(/\basync\s*(?:function\b|\()/);
+    // Must use native ES6 generators (`function*`) rather than requiring `regeneratorRuntime`.
+    expect(downleveled).toContain("function*");
+    expect(downleveled).not.toContain("regeneratorRuntime");
+
+    // Verify the downleveled code executes and resolves the async result cleanly.
+    const execFn = new Function(downleveled);
+    execFn();
+    const promise = (globalThis as Record<string, unknown>).__hermesDownlevelResult as Promise<string>;
+    expect(await promise).toBe("roku:tok:init");
+    delete (globalThis as Record<string, unknown>).__hermesDownlevelResult;
+
+    // Also verify bundleRsgForHermes() applies downleveling to consumer TS entries with class + async/await.
+    const dir = makeTempDir("rsg-hermes-downlevel-");
+    const entryFile = path.join(dir, "script.ts");
+    fs.writeFileSync(
+      entryFile,
+      [
+        "class TokenStore {",
+        "  async fetchToken(name?: string) {",
+        "    return await Promise.resolve(name ?? 'ok');",
+        "  }",
+        "}",
+        "export async function run() {",
+        "  const store = new TokenStore();",
+        "  return await store.fetchToken('v0.1.1');",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+    const bundled = await bundleRsgForHermes({ entry: entryFile, cwd: dir, mode: "script" });
+    const strippedBundled = stripStrings(bundled);
+    expect(strippedBundled).not.toMatch(/\bclass\s+[A-Za-z_$]/);
+    expect(strippedBundled).not.toMatch(/=\s*class\b/);
+    expect(strippedBundled).not.toMatch(/\basync\s*(?:function\b|\()/);
+    expect(bundled).not.toContain("regeneratorRuntime");
   });
 });

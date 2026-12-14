@@ -1,7 +1,7 @@
-import { type BoundingRect, measureNodeInParent } from "./layoutGroup";
-import type { HostNode } from "./nodes";
-import type { PosterFieldDispatcher } from "./poster";
-import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH } from "./stage";
+import { type BoundingRect, measureNodeInParent } from "./layoutGroup.js";
+import type { HostNode } from "./nodes.js";
+import type { PosterFieldDispatcher } from "./poster.js";
+import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH } from "./stage.js";
 
 export interface BoundingTrackerContext {
   stage: HTMLElement;

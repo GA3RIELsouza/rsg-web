@@ -1,4 +1,4 @@
-import type { StageHandle } from "./stage";
+import type { StageHandle } from "./stage.js";
 
 export interface ErrorOverlayOptions {
   stage: StageHandle;

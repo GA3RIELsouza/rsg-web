@@ -13,49 +13,49 @@ import {
   type TreeManipulationApi,
 } from "@roku-sdk/interfaces";
 
-import { createAnimationController } from "./animation";
-import { createAudioController, type AudioController } from "./audio";
+import { createAnimationController } from "./animation.js";
+import { createAudioController, type AudioController } from "./audio.js";
 import {
   cleanupBoundingTracker,
   syncBoundingTracker,
   type BoundingTrackerContext,
-} from "./boundingTracker";
+} from "./boundingTracker.js";
 import {
   createChannelStoreController,
   isChannelStoreTag,
   type ChannelStoreController,
   type ChannelStoreFixtures,
-} from "./channelStore";
+} from "./channelStore.js";
 import {
   createControlsAndPanelsController,
   isControlOrPanelTag,
-} from "./controlsAndPanels";
-import { createDialogManager, isDialogNodeTag } from "./dialog";
+} from "./controlsAndPanels.js";
+import { createDialogManager, isDialogNodeTag } from "./dialog.js";
 import {
   createDiagnosticsCollector,
   type DiagnosticsCollector,
   type DiagnosticsOptions,
   type RuntimeDiagnostic,
   type RuntimeDiagnosticInput,
-} from "./diagnostics";
+} from "./diagnostics.js";
 import {
   createSceneGraphFocusEngine,
   type SceneGraphFocusEngine,
   type SceneGraphKeyDispatchResult,
-} from "./focusEngine";
+} from "./focusEngine.js";
 import {
   createKeyboardsController,
   isKeyboardTag,
   type KeyboardsController,
-} from "./keyboards";
-import { cleanupLayoutGroup, syncLayoutGroup } from "./layoutGroup";
-import { createListsAndGridsController, isListOrGridTag } from "./listsAndGrids";
-import { cleanupMaskGroup, syncMaskGroup } from "./maskGroup";
+} from "./keyboards.js";
+import { cleanupLayoutGroup, syncLayoutGroup } from "./layoutGroup.js";
+import { createListsAndGridsController, isListOrGridTag } from "./listsAndGrids.js";
+import { cleanupMaskGroup, syncMaskGroup } from "./maskGroup.js";
 import {
   createMediaHelpersController,
   isMediaHelperTag,
   isMediaHelperVisualTag,
-} from "./mediaHelpers";
+} from "./mediaHelpers.js";
 import {
   cleanupHostNode,
   createHostNode,
@@ -64,11 +64,11 @@ import {
   type HostNode,
   type HostPropValue,
   type SyncNodeContext,
-} from "./nodes";
-import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH } from "./stage";
-import { createTweenController, TWEEN_NODE_TAGS } from "./tweens";
-import { createVideoController, type VideoController } from "./video";
-import type { VideoStreamingAdapter } from "./videoAdapters";
+} from "./nodes.js";
+import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH } from "./stage.js";
+import { createTweenController, TWEEN_NODE_TAGS } from "./tweens.js";
+import { createVideoController, type VideoController } from "./video.js";
+import type { VideoStreamingAdapter } from "./videoAdapters.js";
 
 export interface DomTreeHostOptions {
   stage?: HTMLElement;

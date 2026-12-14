@@ -1,3 +1,5 @@
+import * as babel from "@babel/core";
+import babelPresetEnv from "@babel/preset-env";
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -483,6 +485,45 @@ function findNearestPackageRoot(entryPath: string, fallbackCwd: string): string 
 }
 
 /**
+ * Downlevels a bundled JS script so it compiles cleanly on Hermes 0.12.0 (including Roku OS
+ * 16.0.4 HBC v96 `hermesc` and desktop `hermes` 0.12.0), which rejects ES6 `class` syntax and
+ * native `async`/`await` while natively supporting ES6 `function*` generators (no
+ * `regeneratorRuntime` required).
+ */
+export function downlevelCodeForHermes(
+  code: string,
+  filename = "rsg-hermes-bundle.js"
+): string {
+  const transformed = babel.transformSync(code, {
+    filename,
+    babelrc: false,
+    configFile: false,
+    sourceType: "script",
+    compact: false,
+    presets: [
+      [
+        babelPresetEnv,
+        {
+          modules: false,
+          targets: { chrome: "54" },
+          include: [
+            "@babel/plugin-transform-classes",
+            "@babel/plugin-transform-class-properties",
+            "@babel/plugin-transform-private-methods",
+            "@babel/plugin-transform-private-property-in-object",
+            "@babel/plugin-transform-class-static-block",
+            "@babel/plugin-transform-async-to-generator",
+            "@babel/plugin-transform-async-generator-functions",
+          ],
+          exclude: ["@babel/plugin-transform-regenerator"],
+        },
+      ],
+    ],
+  });
+  return transformed?.code ?? code;
+}
+
+/**
  * Bundles an RSG 2.0 `.ts`/`.tsx`/`.js`/`.jsx` entry into a single IIFE JS bundle suitable for
  * `hermesc` bytecode verification and headless native `hermes` execution.
  */
@@ -544,14 +585,15 @@ export async function bundleRsgForHermes(options: {
         ].join("\n")
       : [
           `import * as EntryMod from ${JSON.stringify(normalizedEntry)};`,
-          "const __host = (globalThis as unknown as { __rsgHermesHost?: { recordError: (e: unknown) => void } }).__rsgHermesHost;",
+          "const __host = (globalThis as unknown as { __rsgHermesHost?: { recordError: (e: unknown) => void; trackPromise?: (p: unknown) => void } }).__rsgHermesHost;",
           "const rawMod = EntryMod as Record<string, unknown>;",
           "const runner = typeof rawMod.run === 'function' ? rawMod.run : (typeof rawMod.default === 'function' ? rawMod.default : null);",
           "if (runner) {",
           "  try {",
           "    const res = (runner as () => unknown)();",
           "    if (res && typeof (res as Promise<unknown>).catch === 'function') {",
-          "      (res as Promise<unknown>).catch((err) => __host?.recordError(err));",
+          "      const handled = (res as Promise<unknown>).catch((err) => __host?.recordError(err));",
+          "      __host?.trackPromise?.(handled);",
           "    }",
           "  } catch (err) {",
           "    __host?.recordError(err);",
@@ -613,7 +655,7 @@ export async function bundleRsgForHermes(options: {
     if ("output" in out && Array.isArray(out.output)) {
       const chunk = out.output.find((item) => item.type === "chunk");
       if (chunk && chunk.type === "chunk") {
-        return chunk.code;
+        return downlevelCodeForHermes(chunk.code, `${path.basename(entryPath)}.hermes.js`);
       }
     }
   }
@@ -903,12 +945,18 @@ export async function runHermesSmoke(
     "  else { throw __rsgTopErr; }",
     "}",
     "",
-    "// --- Drain microtasks & timers, then emit structured report ---",
+    "// --- Drain microtasks, pending async tests & timers, then emit structured report ---",
     "Promise.resolve().then(function () {",
+    "  if (globalThis.__rsgHermesHost && typeof globalThis.__rsgHermesHost.waitForPending === 'function') {",
+    "    return globalThis.__rsgHermesHost.waitForPending();",
+    "  }",
+    "}).then(function () {",
     "  if (globalThis.__rsgHermesHost) {",
     "    globalThis.__rsgHermesHost.flushTimers();",
+    "    if (typeof globalThis.__rsgHermesHost.waitForPending === 'function') {",
+    "      return globalThis.__rsgHermesHost.waitForPending();",
+    "    }",
     "  }",
-    "  return Promise.resolve();",
     "}).then(function () {",
     "  if (globalThis.__rsgHermesHost) {",
     "    globalThis.__rsgHermesHost.finalizeAndPrintReport();",

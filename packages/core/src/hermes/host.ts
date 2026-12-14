@@ -2,7 +2,7 @@ import {
   ROKU_OS_16_FORBIDDEN_GLOBALS,
   ROKU_OS_16_GLOBAL_KEYS,
   ROKU_OS_16_NAMESPACE_KEYS,
-} from "./profile";
+} from "./profile.js";
 
 export const HERMES_REPORT_PREFIX = "__RSG_HERMES_REPORT__:";
 
@@ -168,9 +168,37 @@ export function generateHeadlessHermesHostPrelude(
     }
   }
 
+  // Desktop Hermes 0.12.0 (without -Xmicrotask-queue) relies on its built-in global
+  // setImmediate inside InternalBytecode.js to schedule Promise reactions. Preserving
+  // setImmediate/clearImmediate only when Hermes itself does not use the engine microtask
+  // queue prevents the first Promise from throwing ReferenceError on setImmediate.
+  var preserveHermesSetImmediate = false;
+  if (
+    typeof g.HermesInternal === "object" &&
+    g.HermesInternal !== null &&
+    typeof g.setImmediate === "function"
+  ) {
+    var hermesUsesEngineQueue = false;
+    try {
+      if (typeof g.HermesInternal.useEngineQueue === "function") {
+        hermesUsesEngineQueue = !!g.HermesInternal.useEngineQueue();
+      }
+    } catch (_) {}
+    if (!hermesUsesEngineQueue) {
+      preserveHermesSetImmediate = true;
+    }
+  }
+
   if (__rsgConfig.strictGlobals) {
     for (var fi = 0; fi < __rsgConfig.forbiddenGlobals.length; fi++) {
-      maskGlobal(__rsgConfig.forbiddenGlobals[fi]);
+      var fgName = __rsgConfig.forbiddenGlobals[fi];
+      if (
+        preserveHermesSetImmediate &&
+        (fgName === "setImmediate" || fgName === "clearImmediate")
+      ) {
+        continue;
+      }
+      maskGlobal(fgName);
     }
     maskMember(Array.prototype, "toSorted", "Array.prototype.toSorted");
     maskMember(Object, "groupBy", "Object.groupBy");
@@ -186,6 +214,7 @@ export function generateHeadlessHermesHostPrelude(
   var logs = [];
   var errors = [];
   var tests = [];
+  var pendingPromises = [];
   var beacons = [];
   var declaredComponents = [];
 
@@ -1170,6 +1199,12 @@ export function generateHeadlessHermesHostPrelude(
     if (__rsgConfig.strictGlobals) {
       for (var i = 0; i < __rsgConfig.forbiddenGlobals.length; i++) {
         var forbidden = __rsgConfig.forbiddenGlobals[i];
+        if (
+          preserveHermesSetImmediate &&
+          (forbidden === "setImmediate" || forbidden === "clearImmediate")
+        ) {
+          continue;
+        }
         if (typeof g[forbidden] !== "undefined") {
           unexpected.push(forbidden);
         }
@@ -1256,7 +1291,7 @@ export function generateHeadlessHermesHostPrelude(
         try {
           var res = fn();
           if (res && typeof res.then === "function") {
-            return res.then(
+            var tracked = res.then(
               function () {
                 tests.push({ name: String(name), passed: true, durationMs: Date.now() - start });
               },
@@ -1269,6 +1304,8 @@ export function generateHeadlessHermesHostPrelude(
                 });
               }
             );
+            pendingPromises.push(tracked);
+            return tracked;
           }
           tests.push({ name: String(name), passed: true, durationMs: Date.now() - start });
         } catch (err) {
@@ -1284,6 +1321,26 @@ export function generateHeadlessHermesHostPrelude(
         if (!cond) {
           throw new Error(message || "Hermes assertion failed");
         }
+      },
+      trackPromise: function (p) {
+        if (p && typeof p.then === "function") {
+          pendingPromises.push(
+            p.then(
+              function () {},
+              function () {}
+            )
+          );
+        }
+      },
+      waitForPending: function () {
+        function drain() {
+          if (pendingPromises.length === 0) {
+            return Promise.resolve();
+          }
+          var batch = pendingPromises.splice(0, pendingPromises.length);
+          return Promise.all(batch).then(drain);
+        }
+        return drain();
       },
       getReport: buildReport,
       finalizeAndPrintReport: function () {

@@ -1,10 +1,10 @@
-import { parseRsgColor } from "./color";
-import type { EffectProps } from "./effect";
-import { parseMultiStyleMarkup } from "./multiStyleLabel";
-import type { HostNode } from "./nodes";
-import { getScrollableTextState } from "./scrollableText";
-import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH, type StageHandle } from "./stage";
-import type { DomTreeHost } from "./treeApi";
+import { parseRsgColor } from "./color.js";
+import type { EffectProps } from "./effect.js";
+import { parseMultiStyleMarkup } from "./multiStyleLabel.js";
+import type { HostNode } from "./nodes.js";
+import { getScrollableTextState } from "./scrollableText.js";
+import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH, type StageHandle } from "./stage.js";
+import type { DomTreeHost } from "./treeApi.js";
 
 export type StageScreenshotFormat = "png" | "svg";
 

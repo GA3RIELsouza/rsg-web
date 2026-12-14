@@ -202,4 +202,42 @@ describe("Phase 21 — Roku OS 16.0.4 Hermes profile & headless host prelude", (
     expect(report!.tests[0].passed).toBe(false);
     expect(report!.tests[0].error).toMatch(/URL is not a constructor|not defined/i);
   });
+
+  it("preserves setImmediate/clearImmediate on desktop Hermes 0.12.0 when useEngineQueue() is false so InternalBytecode Promise works", () => {
+    const fakeSetImmediate = (fn: () => void) => {
+      fn();
+      return 1;
+    };
+    const fakeClearImmediate = () => {};
+
+    const { report } = runInIsolatedVm(
+      `
+      __rsgHermesHost.runTest("desktop Hermes preserves setImmediate while still masking other forbidden globals", function () {
+        __rsgHermesHost.assert(typeof globalThis.setImmediate === "function", "setImmediate should remain available for Hermes InternalBytecode Promise");
+        __rsgHermesHost.assert(typeof globalThis.clearImmediate === "function", "clearImmediate should remain available");
+        __rsgHermesHost.assert(typeof globalThis.window === "undefined", "window must still be masked");
+        __rsgHermesHost.assert(typeof globalThis.URL === "undefined", "URL must still be masked");
+        __rsgHermesHost.assert(typeof globalThis.process === "undefined", "process must still be masked");
+      });
+      `,
+      { strictGlobals: true },
+      {
+        HermesInternal: {
+          useEngineQueue: () => false,
+          hasPromise: () => true,
+        },
+        setImmediate: fakeSetImmediate,
+        clearImmediate: fakeClearImmediate,
+      }
+    );
+
+    expect(report).not.toBeNull();
+    expect(report!.ok).toBe(true);
+    expect(report!.boundaryAudit.passed).toBe(true);
+    expect(report!.boundaryAudit.unexpectedGlobals).toEqual([]);
+    expect(report!.boundaryAudit.maskedGlobals).not.toContain("setImmediate");
+    expect(report!.boundaryAudit.maskedGlobals).toContain("window");
+    expect(report!.tests).toHaveLength(1);
+    expect(report!.tests[0].passed).toBe(true);
+  });
 });

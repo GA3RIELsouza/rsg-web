@@ -1,4 +1,4 @@
-import { DEFAULT_SYSTEM_FONT_FAMILY } from "./fonts";
+import { DEFAULT_SYSTEM_FONT_FAMILY } from "./fonts.js";
 
 export const DEFAULT_STAGE_WIDTH = 1920;
 export const DEFAULT_STAGE_HEIGHT = 1080;

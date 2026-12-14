@@ -1,4 +1,4 @@
-import { DEFAULT_KEY_MAP, type KeyboardFocusBridge } from "../input/focusBridge";
+import { DEFAULT_KEY_MAP, type KeyboardFocusBridge } from "../input/focusBridge.js";
 
 export interface ShortcutEntry {
   keys: string;

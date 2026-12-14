@@ -2,10 +2,10 @@ import type {
   KeyboardBridgeEventOutcome,
   KeyboardBridgeEventRecord,
   KeyboardFocusBridge,
-} from "../input/focusBridge";
-import type { HostNode } from "../nodes";
-import type { DomTreeHost } from "../treeApi";
-import { formatNodeLabel, getFocusedAncestorChain } from "./utils";
+} from "../input/focusBridge.js";
+import type { HostNode } from "../nodes.js";
+import type { DomTreeHost } from "../treeApi.js";
+import { formatNodeLabel, getFocusedAncestorChain } from "./utils.js";
 
 const MAX_KEY_LOG_ENTRIES = 50;
 

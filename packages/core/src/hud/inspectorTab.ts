@@ -1,5 +1,5 @@
-import type { HostNode } from "../nodes";
-import type { DomTreeHost } from "../treeApi";
+import type { HostNode } from "../nodes.js";
+import type { DomTreeHost } from "../treeApi.js";
 import {
   buildTreeFilterResult,
   computeNodePath,
@@ -7,7 +7,7 @@ import {
   findFocusedNode,
   formatPropValue,
   isNodeInTree,
-} from "./utils";
+} from "./utils.js";
 
 export interface InspectorTabOptions {
   doc: Document;

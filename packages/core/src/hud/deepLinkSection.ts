@@ -1,4 +1,4 @@
-import { dispatchRuntimeInput, dispatchRuntimeLaunchParams } from "../runtime/shims";
+import { dispatchRuntimeInput, dispatchRuntimeLaunchParams } from "../runtime/shims.js";
 
 export interface DeepLinkParamRow {
   key: string;

@@ -1,5 +1,5 @@
-import { resolveAssetUrl } from "./assets";
-import { parseRsgColor } from "./color";
+import { resolveAssetUrl } from "./assets.js";
+import { parseRsgColor } from "./color.js";
 
 export interface PosterLikeNode {
   ref: object;

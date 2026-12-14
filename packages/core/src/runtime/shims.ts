@@ -26,20 +26,20 @@ import {
 import {
   createFileSystemShim,
   type VirtualFileSystemHandle,
-} from "./fileSystem";
+} from "./fileSystem.js";
 import {
   installFirmwareFetch,
   restoreFirmwareFetch,
   type FirmwareFetchOptions,
-} from "./firmwareFetch";
-import { createFontMeasureApiShim } from "./fontMeasure";
+} from "./firmwareFetch.js";
+import { createFontMeasureApiShim } from "./fontMeasure.js";
 import {
   createSpeechShims,
   type SpeechLogEntry,
   type SpeechLogListener,
   type SpeechRuntimeHandle,
   type SpeechShimOptions,
-} from "./speech";
+} from "./speech.js";
 import {
   createAppMemoryMonitorShim,
   createCecShim,
@@ -58,7 +58,7 @@ import {
   type SignalBeaconListener,
   type SignalBeaconRecord,
   type SignalBeaconRuntimeHandle,
-} from "./systemShims";
+} from "./systemShims.js";
 
 export interface RuntimeDisplaySize {
   w: number;

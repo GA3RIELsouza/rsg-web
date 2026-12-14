@@ -1,7 +1,9 @@
 // @vitest-environment node
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -242,4 +244,38 @@ describe("Phase 10 — Packaging, LICENSE & virtual:rsg-web/manifest Ambient Typ
     });
     expect(invalidDiagnostics.some((d) => d.code === 2322)).toBe(true);
   }, 15_000);
+
+  it("emits Node.js-compatible explicit .js relative ESM imports in dist/ and loads @rsg-web/core/hermes in native Node", () => {
+    const findExtensionlessRelativeImports = (dir: string): string[] => {
+      const bad: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          bad.push(...findExtensionlessRelativeImports(full));
+        } else if (full.endsWith(".js")) {
+          const text = fs.readFileSync(full, "utf8");
+          for (const match of text.matchAll(/(?:from|import)\s+["'](\.\.?\/[^"']+)["']/g)) {
+            if (!match[1].endsWith(".js") && !match[1].endsWith(".json")) {
+              bad.push(`${path.relative(REPO_ROOT, full)} -> ${match[1]}`);
+            }
+          }
+        }
+      }
+      return bad;
+    };
+
+    expect(findExtensionlessRelativeImports(path.join(CORE_DIR, "dist"))).toEqual([]);
+    expect(findExtensionlessRelativeImports(path.join(VITE_PLUGIN_DIR, "dist"))).toEqual([]);
+
+    const coreHermesUrl = pathToFileURL(path.join(CORE_DIR, "dist", "hermes", "index.js")).href;
+    const out = execFileSync(
+      process.execPath,
+      [
+        "-e",
+        `import(${JSON.stringify(coreHermesUrl)}).then((m) => console.log(typeof m.generateHeadlessHermesHostPrelude))`,
+      ],
+      { encoding: "utf8" }
+    ).trim();
+    expect(out).toBe("function");
+  });
 });

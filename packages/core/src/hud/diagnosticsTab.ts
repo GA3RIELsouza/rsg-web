@@ -1,9 +1,9 @@
-import type { RuntimeDiagnostic, RuntimeDiagnosticCategory } from "../diagnostics";
-import type { HostNode } from "../nodes";
-import type { DomTreeHost } from "../treeApi";
-import { createChannelStoreSection } from "./channelStoreSection";
-import { createSystemEventsSection } from "./systemEventsSection";
-import { isNodeInTree } from "./utils";
+import type { RuntimeDiagnostic, RuntimeDiagnosticCategory } from "../diagnostics.js";
+import type { HostNode } from "../nodes.js";
+import type { DomTreeHost } from "../treeApi.js";
+import { createChannelStoreSection } from "./channelStoreSection.js";
+import { createSystemEventsSection } from "./systemEventsSection.js";
+import { isNodeInTree } from "./utils.js";
 
 export type DiagnosticsFilter = "all" | RuntimeDiagnosticCategory;
 

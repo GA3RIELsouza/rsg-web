@@ -1,7 +1,7 @@
-import { resolveAssetUrl } from "./assets";
-import { parseRsgColor } from "./color";
-import type { HostNode, HostPropValue } from "./nodes";
-import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH } from "./stage";
+import { resolveAssetUrl } from "./assets.js";
+import { parseRsgColor } from "./color.js";
+import type { HostNode, HostPropValue } from "./nodes.js";
+import { DEFAULT_STAGE_HEIGHT, DEFAULT_STAGE_WIDTH } from "./stage.js";
 import type {
   StreamingSegmentHdrModeValue,
   StreamingSegmentTypeValue,
@@ -13,7 +13,7 @@ import type {
   VideoStreamingAdapter,
   VideoStreamingSegment,
   VideoSubtitleTrack,
-} from "./videoAdapters";
+} from "./videoAdapters.js";
 
 export type VideoFieldDispatcher = (nodeRef: object, fieldName: string, value: unknown) => boolean;
 

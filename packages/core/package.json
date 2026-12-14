@@ -1,6 +1,6 @@
 {
   "name": "@rsg-web/core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Browser DOM renderer and local UI preview harness for RSG 2.0 SolidJS TypeScript applications",
   "license": "MIT",
   "type": "module",

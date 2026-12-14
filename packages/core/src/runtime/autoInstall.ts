@@ -1,3 +1,3 @@
-import { ensureRuntimeShims } from "./shims";
+import { ensureRuntimeShims } from "./shims.js";
 
 ensureRuntimeShims();
