@@ -15,9 +15,9 @@ export default defineConfig({
   },
   expect: {
     toHaveScreenshot: {
-      // Bundled SIL OFL Inter font keeps text metrics OS-independent across Windows/macOS/Linux CI.
+      // Bundled SIL OFL Inter font keeps text metrics consistent; allow minor DirectWrite vs FreeType glyph anti-aliasing variance across Windows/Linux CI.
       threshold: 0.2,
-      maxDiffPixelRatio: 0.01,
+      maxDiffPixelRatio: 0.03,
       animations: "disabled",
     },
   },
