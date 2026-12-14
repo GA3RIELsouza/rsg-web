@@ -25,8 +25,8 @@ flowchart LR
 
 | Package | Purpose |
 | --- | --- |
-| [`packages/core`](./packages/core) (`@rsg-web/core`) | Browser DOM renderer implementing `TreeManipulationApi`, transaction/interner/StructuredData plumbing, scaled 1920×1080 / 1280×720 TV stage, `@roku-sdk/text-layout`-aligned text wrapping/ellipsization, `LayoutGroup` / `MaskGroup` / `BoundingTracker` / animation & tween runtimes, input-safe keyboard focus bridge (`ignoreEditableTargets`, `KeyboardEvent.repeat` handling, `onKeyAttempt`), clean-room stage PNG/SVG screenshot capture (`captureStageScreenshot`, `downloadStageScreenshot`), in-stage Error Overlay (`ErrorBoundary` + Retry/Reload), structured runtime diagnostics collector (unimplemented SceneGraph tags, failed `<Poster>`/`<Font>` loads, unsupported runtime singletons), tabbed collapsible Dev HUD / Debugging Suite (`attachDevHud` with Inspector tree search/`runtimeFields`/quick actions, Focus & Input Debugger, Registry Inspector, Diagnostics tab with live warning badges and click-to-inspect navigation, press-and-hold D-pad virtual remote, collapsible Deep-Link & Input tester, toggleable 90%/93% TV Safe-Area Guides, one-click Save PNG, shortcut cheat sheet, click-to-inspect node picker, `720p`/`1080p` resolution switcher, commit counter, and HMR state preservation), runtime singleton shims (`Registry`, `DeviceInfo`, `AppInfo`, `Input`, `LaunchConfig`, `SignalBeacon`, `AppManager`, `ChannelStore`), and Vitest consumer testing utilities (`@rsg-web/core/testing`). |
-| [`packages/vite-plugin`](./packages/vite-plugin) (`@rsg-web/vite-plugin`) | Vite plugin compiling universal SolidJS JSX (`moduleName: "@roku-sdk/solid"`), transforming raw TSX in `@roku-sdk/*`, hoisting `@rsg-web/core/shims`, auto-parsing RSG `manifest` (`virtual:rsg-web/manifest` + icon serving), stubbing `.xml`/`.brs` imports, mapping `pkg:/` assets, defining `__DEV__` / `__SIGNAL__`, providing an opt-in dev-server CORS proxy (`corsProxy`), an opt-in localhost-only ECP-compatible HTTP control bridge (`ecp` with optional dedicated `127.0.0.1` port + `attachEcpBridge`), the zero-config `rsg-web preview` CLI (with `--css` custom stylesheet injection, `tsconfig.json` path aliases, deep-link/input plumbing, and stateful HMR), and the `rsg-web init` project scaffolding CLI (`vite.config.ts`, `vitest.config.ts`, `preview.html`, `src/preview.tsx`, `src/rsg-web-env.d.ts`, and optional `--playwright` visual regression setup). |
+| [`packages/core`](./packages/core) (`@rsg-web/core`) | Browser DOM renderer implementing `TreeManipulationApi`, transaction/interner/StructuredData plumbing, scaled 1920×1080 / 1280×720 TV stage, `@roku-sdk/text-layout`-aligned text wrapping/ellipsization, `LayoutGroup` / `MaskGroup` / `BoundingTracker` / animation & tween runtimes, native SceneGraph focus/key engine (`<key-handler>`, `<focusable>`, `<focusable-group>`), `<ChannelStore>` controller, native lists/grids/controls/panels/keyboards/PIN pads/dialogs, advanced non-DRM `<Video>`/`<Audio>` streaming harness + opt-in HLS/DASH adapters, all 16 `@roku-sdk/interfaces` runtime singletons & system event dispatchers, tabbed collapsible Dev HUD / Debugging Suite, and Vitest (`happy-dom` + Browser Mode) testing utilities (`@rsg-web/core/testing`). |
+| [`packages/vite-plugin`](./packages/vite-plugin) (`@rsg-web/vite-plugin`) | Vite plugin compiling universal SolidJS JSX (`moduleName: "@roku-sdk/solid"`), transforming raw TSX in `@roku-sdk/*`, hoisting `@rsg-web/core/shims`, auto-parsing RSG `manifest` (`virtual:rsg-web/manifest` + icon serving), loading `.keyboard.json` KDF modules, stubbing `.xml`/`.brs` imports, mapping `pkg:/` assets, providing opt-in `corsProxy` and localhost-only strict ECP bridge (`ecp`), `createRsgVitestBrowserConfig` Vitest Browser Mode preset (`@rsg-web/vite-plugin/vitest`), and `rsg-web preview` / `rsg-web init` CLIs. |
 | [`examples/hello-rsg`](./examples/hello-rsg) | Minimal runnable RSG 2.0 SolidJS app using real `@roku-sdk/solid`, `@roku-sdk/components`, and `@roku-sdk/navigation`, plus `?scene=showcase`, `?scene=dialog`, `?scene=grid`, and `?scene=slideshow` visual verification routes with bundled SIL OFL Inter font metrics. |
 
 ## Quickstart
@@ -38,6 +38,7 @@ pnpm install
 pnpm build
 pnpm typecheck
 pnpm test
+pnpm test:browser
 pnpm test:visual
 pnpm dev
 ```
@@ -76,7 +77,7 @@ To update Playwright golden 1920×1080 snapshots after intentional visual change
 ## Documentation
 
 - [**Onboarding an Existing RSG 2.0 Repository**](./docs/existing-app.md) — zero-config `rsg-web preview` (including `--css`), `rsg-web init` scaffolding, custom `vite.config.ts`, `manifest` parsing, `pkg:/` assets, `tsconfig` path aliases, custom fonts, CORS proxy for live APIs, runtime singleton overrides, stateful HMR, and Dev HUD tips.
-- [**Automated Unit & Visual Regression Testing**](./docs/testing.md) — Vitest + `happy-dom` setup, `@rsg-web/core/testing` (`renderRsg`, `pressRemoteKey`, `findByRsgId`, `findByRsgText`, `waitForTransaction`, `cleanupRsg`), and Playwright 1920×1080 golden snapshots.
+- [**Automated Unit & Visual Regression Testing**](./docs/testing.md) — Vitest + `happy-dom`, `@rsg-web/core/testing` (async `waitFor`, fake clock, Registry/ChannelStore/Lifecycle/Device/Beacon/AudioGuide helpers), Vitest Browser Mode (`createRsgVitestBrowserConfig` in real Chromium), and Playwright 1920×1080 golden snapshots.
 - [**Localhost ECP Control Bridge & Automation**](./docs/ecp.md) — opt-in `127.0.0.1`-only ECP HTTP bridge, endpoint & XML schema reference, deep-linking / `Input` plumbing, and screenshot capture workflows.
 
 ## Scope & Non-Goals
@@ -89,7 +90,7 @@ To update Playwright golden 1920×1080 snapshots after intentional visual change
 
 ## Roadmap
 
-See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–13 complete; `v0.1.0` public release next).
+See [ROADMAP.md](./ROADMAP.md) for the phased delivery plan (Phases 0–19 complete; `v0.1.0` public release ready).
 
 ## License
 

@@ -8,6 +8,9 @@ export default defineConfig({
   define: {
     __RSG_ECP__: JSON.stringify(enableEcp),
   },
+  optimizeDeps: {
+    include: ["solid-js"],
+  },
   server: {
     port: 5173,
   },

@@ -360,6 +360,15 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
           __CURRENT_LOG_LEVEL__: JSON.stringify(isDev ? "WARN" : "ERROR"),
           ...userConfig.define,
         },
+        // Keep Vite 8's Oxc dependency scanner from rewriting RSG JSX into `react/jsx-dev-runtime` before Babel runs.
+        ...(userConfig.oxc !== false
+          ? {
+              oxc: {
+                jsx: "preserve" as const,
+                ...(typeof userConfig.oxc === "object" ? userConfig.oxc : {}),
+              },
+            }
+          : {}),
         optimizeDeps: {
           // @roku-sdk/* packages ship raw TSX source and must go through universal Solid JSX compilation.
           exclude: Array.from(new Set([...existingExclude, ...DEFAULT_OPTIMIZE_EXCLUDE])),

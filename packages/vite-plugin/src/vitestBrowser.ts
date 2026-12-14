@@ -72,6 +72,11 @@ export interface RsgVitestBrowserConfig {
   };
   optimizeDeps: {
     exclude: string[];
+    rolldownOptions: {
+      transform: {
+        jsx: "preserve";
+      };
+    };
   };
   test: {
     name?: string;
@@ -176,6 +181,12 @@ export function createRsgVitestBrowserConfig(
     },
     optimizeDeps: {
       exclude: [...BROWSER_OPTIMIZE_EXCLUDE],
+      // Prevent Vite 8's Rolldown dependency scanner from emitting `react/jsx-dev-runtime` on RSG `.tsx` test files.
+      rolldownOptions: {
+        transform: {
+          jsx: "preserve",
+        },
+      },
     },
     test: {
       ...extraTest,
