@@ -187,5 +187,37 @@ export function resolvePreviewEntryComponent(
     return adaptAnchorNodeToComponent(tupleExports[0], options);
   }
 
+  // Support Roku's `declareTsComponent` convention where a module exports a descriptor
+  // (`FooDescription` / `FooDescriptor`) alongside a matching component function (`Foo`).
+  const nonMetaEntries = Object.entries(mod).filter(([key]) => key !== "__esModule");
+  const descriptorEntries = nonMetaEntries.filter(
+    ([, value]) =>
+      value !== null &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      typeof (value as { componentName?: unknown }).componentName === "string"
+  );
+  if (descriptorEntries.length === 1) {
+    const [descKey, rawDesc] = descriptorEntries[0]!;
+    const descriptor = rawDesc as AnchorNodeDescriptorLike;
+    const baseName = descKey.replace(/(Description|Descriptor)$/, "");
+    const candidateNames = [descriptor.componentName, baseName].filter(Boolean);
+    for (const candidate of candidateNames) {
+      if (typeof mod[candidate] === "function") {
+        return adaptAnchorNodeToComponent(
+          [descriptor, mod[candidate] as AnchorNodeImplementationLike],
+          options
+        );
+      }
+    }
+    const fnExports = nonMetaEntries.filter(([, value]) => typeof value === "function");
+    if (fnExports.length === 1) {
+      return adaptAnchorNodeToComponent(
+        [descriptor, fnExports[0]![1] as AnchorNodeImplementationLike],
+        options
+      );
+    }
+  }
+
   return null;
 }

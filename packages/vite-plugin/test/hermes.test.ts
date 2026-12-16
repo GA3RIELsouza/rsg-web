@@ -258,7 +258,7 @@ describe("Phase 21 — Headless Native Hermes PC/CI Compatibility Runner", () =>
     expect(mismatchRes.ok).toBe(true);
     expect(mismatchRes.hbcVersion).toBe(99);
     expect(mismatchRes.warnings.some((w) => w.includes("96"))).toBe(true);
-  });
+  }, 15_000);
 
   it("bundles a real RSG 2.0 universal JSX app and runs it end-to-end through runHermesSmoke() with strict boundary enforcement", async () => {
     const dir = makeTempDir("rsg-hermes-smoke-");

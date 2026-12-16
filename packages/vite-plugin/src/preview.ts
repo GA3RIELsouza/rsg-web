@@ -5,6 +5,7 @@ import type { Plugin, ViteDevServer } from "vite";
 import type { RsgEcpOptions } from "./ecp.js";
 import { rsgWebPlugin } from "./index.js";
 import {
+  discoverRokuConfig,
   discoverRsgManifest,
   resolveManifestIconPath,
   type ManifestResolution,
@@ -22,8 +23,11 @@ export const DEFAULT_ENTRY_CANDIDATES = [
   "src/index.jsx",
   "src/App.jsx",
   "src/main.jsx",
+  "src/index.ts",
+  "src/main.ts",
   "index.tsx",
   "App.tsx",
+  "index.ts",
 ] as const;
 
 export interface ParsedPreviewCliArgs {
@@ -357,6 +361,14 @@ export function discoverPreviewEntry(cwd: string, explicitEntry?: string): strin
     return resolved;
   }
 
+  const rokuConfig = discoverRokuConfig(baseDir);
+  if (rokuConfig?.entryPoint) {
+    const configEntry = path.resolve(baseDir, rokuConfig.entryPoint);
+    if (fs.existsSync(configEntry) && fs.statSync(configEntry).isFile()) {
+      return configEntry;
+    }
+  }
+
   for (const candidate of DEFAULT_ENTRY_CANDIDATES) {
     const fullPath = path.join(baseDir, candidate);
     if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
@@ -365,7 +377,7 @@ export function discoverPreviewEntry(cwd: string, explicitEntry?: string): strin
   }
 
   throw new Error(
-    `Could not auto-discover an RSG 2.0 entry file in ${baseDir}. Checked: ${DEFAULT_ENTRY_CANDIDATES.join(", ")}. Pass --entry <path> to specify one explicitly.`
+    `Could not auto-discover an RSG 2.0 entry file in ${baseDir}. Checked: roku-config.ts entryPoint, ${DEFAULT_ENTRY_CANDIDATES.join(", ")}. Pass --entry <path> to specify one explicitly.`
   );
 }
 
@@ -522,6 +534,8 @@ export function createVirtualBootstrapCode(options: VirtualBootstrapCodeOptions)
     "createKeyboardFocusBridge",
     "dispatchRuntimeInput",
     "dispatchRuntimeLaunchParams",
+    "hasRegisteredMainComponent",
+    "mountRegisteredMainApp",
     "mountRsgApp",
     "resolvePreviewEntryComponent",
     "type DevHudStateSnapshot",
@@ -658,23 +672,26 @@ export function createVirtualBootstrapCode(options: VirtualBootstrapCodeOptions)
     "    savedHudState",
     "  );",
     "",
-    "  const mounted = mountRsgApp(",
-    "    () => {",
-    "      if (!TargetApp) {",
-    "        throw createInvalidEntryError(mod);",
-    "      }",
-    "      return (",
-    "        <TargetApp",
-    "          keyEvent={keyEvent()}",
-    "          focusActive={focusActive()}",
-    "          setHandledKeys={setHandledKeys}",
-    "          launchParams={launchParams()}",
-    "          inputParams={inputParams()}",
-    "        />",
-    "      );",
-    "    },",
-    "    mountOptions",
-    "  );",
+    "  const mounted =",
+    "    !TargetApp && hasRegisteredMainComponent()",
+    "      ? mountRegisteredMainApp(mountOptions)",
+    "      : mountRsgApp(",
+    "          () => {",
+    "            if (!TargetApp) {",
+    "              throw createInvalidEntryError(mod);",
+    "            }",
+    "            return (",
+    "              <TargetApp",
+    "                keyEvent={keyEvent()}",
+    "                focusActive={focusActive()}",
+    "                setHandledKeys={setHandledKeys}",
+    "                launchParams={launchParams()}",
+    "                inputParams={inputParams()}",
+    "              />",
+    "            );",
+    "          },",
+    "          mountOptions",
+    "        );",
     "  bridge.attachHost(mounted.host);"
   );
 

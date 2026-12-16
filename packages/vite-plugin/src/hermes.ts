@@ -200,17 +200,20 @@ export function isHermesEngineVersionOutput(output: string): boolean {
 function getPlatformHermescRelativePaths(platform: NodeJS.Platform): string[] {
   if (platform === "win32") {
     return [
+      path.join("@roku-sdk", "tooling", "bin", "win32", "x64", "hermesc.exe"),
       path.join("hermes-compiler", "hermesc", "win64-bin", "hermesc.exe"),
       path.join("react-native", "sdks", "hermesc", "win64-bin", "hermesc.exe"),
     ];
   }
   if (platform === "darwin") {
     return [
+      path.join("@roku-sdk", "tooling", "bin", "darwin", "arm64", "hermesc"),
       path.join("hermes-compiler", "hermesc", "osx-bin", "hermesc"),
       path.join("react-native", "sdks", "hermesc", "osx-bin", "hermesc"),
     ];
   }
   return [
+    path.join("@roku-sdk", "tooling", "bin", "linux", "x64", "hermesc"),
     path.join("hermes-compiler", "hermesc", "linux64-bin", "hermesc"),
     path.join("react-native", "sdks", "hermesc", "linux64-bin", "hermesc"),
   ];
@@ -565,11 +568,6 @@ export async function bundleRsgForHermes(options: {
           "",
           "const __host = (globalThis as unknown as { __rsgHermesHost?: { anchorNodeRef: object; recordError: (e: unknown) => void; commitTransaction: () => void } }).__rsgHermesHost;",
           "if (__host) {",
-          "  registerInternStringApi(globalThis.roku.InternStringApi);",
-          "  registerTransactionApi(globalThis.roku.Transaction);",
-          "  const sdApi = globalThis.roku.StructuredDataApi;",
-          "  const solidRenderer = makeSolidRenderer(globalThis.roku.TreeManipulationApi, sdApi, sdApi);",
-          "  const anchorNode = { c: [], r: __host.anchorNodeRef, o: {}, n: {}, isAnchor: true, canReceiveFocus: true, _s: domNodeSymbol } as never;",
           "  const rawMod = EntryMod as Record<string, unknown>;",
           "  const isAnchorTuple = (val: unknown): val is [Record<string, unknown>, (inputs: Record<string, unknown>, outputs: Record<string, (value: unknown) => void>) => unknown] =>",
           "    Array.isArray(val) && val.length === 2 && val[0] !== null && typeof val[0] === 'object' && typeof (val[0] as { componentName?: unknown }).componentName === 'string' && typeof val[1] === 'function';",
@@ -639,9 +637,24 @@ export async function bundleRsgForHermes(options: {
           "  else {",
           "    const tuples = Object.keys(rawMod).filter((k) => k !== '__esModule').map((k) => rawMod[k]).filter(isAnchorTuple);",
           "    if (tuples.length === 1) Comp = adaptAnchorTuple(tuples[0]);",
+          "    else {",
+          "      const keys = Object.keys(rawMod).filter((k) => k !== '__esModule');",
+          "      const descKey = keys.find((k) => rawMod[k] !== null && typeof rawMod[k] === 'object' && !Array.isArray(rawMod[k]) && typeof (rawMod[k] as { componentName?: unknown }).componentName === 'string');",
+          "      if (descKey) {",
+          "        const desc = rawMod[descKey] as Record<string, unknown>;",
+          "        const baseName = descKey.replace(/(Description|Descriptor)$/, '');",
+          "        const impl = typeof rawMod[String(desc.componentName)] === 'function' ? rawMod[String(desc.componentName)] : (typeof rawMod[baseName] === 'function' ? rawMod[baseName] : null);",
+          "        if (typeof impl === 'function') Comp = adaptAnchorTuple([desc, impl as (inputs: Record<string, unknown>, outputs: Record<string, (value: unknown) => void>) => unknown]);",
+          "      }",
+          "    }",
           "  }",
           "  if (typeof Comp === 'function') {",
           "    try {",
+          "      registerInternStringApi(globalThis.roku.InternStringApi);",
+          "      registerTransactionApi(globalThis.roku.Transaction);",
+          "      const sdApi = globalThis.roku.StructuredDataApi;",
+          "      const solidRenderer = makeSolidRenderer(globalThis.roku.TreeManipulationApi, sdApi, sdApi);",
+          "      const anchorNode = { c: [], r: __host.anchorNodeRef, o: {}, n: {}, isAnchor: true, canReceiveFocus: true, _s: domNodeSymbol } as never;",
           "      const rawLaunch = (__host as unknown as { launchParams?: Record<string, string> }).launchParams;",
           "      const launchParams: Record<string, string> = rawLaunch && typeof rawLaunch === 'object' ? rawLaunch : {};",
           "      solidRenderer.renderer.render(() => provideRenderAnchor(anchorNode, () => Comp!({ keyEvent: null, focusActive: true, setHandledKeys: () => {}, launchParams, inputParams: null })) as never, anchorNode);",
@@ -649,13 +662,15 @@ export async function bundleRsgForHermes(options: {
           "    } catch (err) {",
           "      __host.recordError(err);",
           "    }",
+          "  } else if (typeof (__host as unknown as { mountDeclaredComponents?: () => boolean }).mountDeclaredComponents === 'function') {",
+          "    (__host as unknown as { mountDeclaredComponents: () => boolean }).mountDeclaredComponents();",
           "  }",
           "}",
           "",
         ].join("\n")
       : [
           `import * as EntryMod from ${JSON.stringify(normalizedEntry)};`,
-          "const __host = (globalThis as unknown as { __rsgHermesHost?: { recordError: (e: unknown) => void; trackPromise?: (p: unknown) => void } }).__rsgHermesHost;",
+          "const __host = (globalThis as unknown as { __rsgHermesHost?: { recordError: (e: unknown) => void; trackPromise?: (p: unknown) => void; mountDeclaredComponents?: () => boolean } }).__rsgHermesHost;",
           "const rawMod = EntryMod as Record<string, unknown>;",
           "const runner = typeof rawMod.run === 'function' ? rawMod.run : (typeof rawMod.default === 'function' ? rawMod.default : null);",
           "if (runner) {",
@@ -668,25 +683,61 @@ export async function bundleRsgForHermes(options: {
           "  } catch (err) {",
           "    __host?.recordError(err);",
           "  }",
+          "} else if (__host && typeof __host.mountDeclaredComponents === 'function') {",
+          "  __host.mountDeclaredComponents();",
           "}",
           "",
         ].join("\n");
 
   const buildResult = await build({
     root: projectRoot,
+    mode: "production",
     configFile: false,
     logLevel: "silent",
-    resolve: tsconfigAliases.length > 0 ? { alias: tsconfigAliases } : undefined,
+    resolve: {
+      conditions: ["production", "import", "module", "default"],
+      ...(tsconfigAliases.length > 0 ? { alias: tsconfigAliases } : {}),
+    },
     plugins: [
       {
         name: "rsg-web-hermes-virtual-entry",
         enforce: "pre",
-        resolveId(id) {
+        async resolveId(id, importer, resolveOptions) {
           if (
             id === virtualEntryId ||
             id.replace(/\\/g, "/") === virtualEntryId.replace(/\\/g, "/")
           ) {
             return virtualEntryId;
+          }
+          if (
+            importer &&
+            importer.replace(/\\/g, "/") === virtualEntryId.replace(/\\/g, "/") &&
+            (id.startsWith("@roku-sdk/common") ||
+              id.startsWith("@roku-sdk/interfaces") ||
+              id.startsWith("@roku-sdk/solid"))
+          ) {
+            const direct = await this.resolve(id, importer, { ...resolveOptions, skipSelf: true });
+            if (direct) {
+              return direct;
+            }
+            // Under strict pnpm where `@roku-sdk/common` is a transitive dependency of `@roku-sdk/solid`
+            // or `@roku-sdk/rsg-ts`, resolve through Vite's ESM resolver anchored at those packages so
+            // the exact same module instance is shared (never duplicating CJS/ESM singletons).
+            for (const anchorSpec of ["@roku-sdk/solid", "@roku-sdk/rsg-ts"]) {
+              const anchor = await this.resolve(anchorSpec, importer, {
+                ...resolveOptions,
+                skipSelf: true,
+              });
+              if (anchor?.id) {
+                const transitive = await this.resolve(id, anchor.id, {
+                  ...resolveOptions,
+                  skipSelf: true,
+                });
+                if (transitive) {
+                  return transitive;
+                }
+              }
+            }
           }
           return null;
         },
@@ -1010,6 +1061,9 @@ export async function runHermesSmoke(
     "// --- Consumer RSG 2.0 Entry ---",
     "try {",
     appCode,
+    "  if (globalThis.__rsgHermesHost && typeof globalThis.__rsgHermesHost.mountDeclaredComponents === 'function') {",
+    "    globalThis.__rsgHermesHost.mountDeclaredComponents();",
+    "  }",
     "} catch (__rsgTopErr) {",
     "  if (globalThis.__rsgHermesHost) { globalThis.__rsgHermesHost.recordError(__rsgTopErr); }",
     "  else { throw __rsgTopErr; }",
@@ -1157,6 +1211,7 @@ export function formatHermesCliHelp(): string {
     "  run      Boot an RSG 2.0 app or smoke script inside native desktop `hermes` with Roku OS 16.0.4 boundaries",
     "",
     "Options:",
+    "  -e, --entry <path>         Entry component or script file (alternative to positional argument)",
     "      --hermesc <path>       Explicit path to `hermesc` binary (or set RSG_WEB_HERMESC)",
     "      --hermes <path>        Explicit path to native `hermes` CLI binary (or set RSG_WEB_HERMES)",
     "      --out <file.hbc>       Save emitted .hbc bytecode file (check only)",
@@ -1222,6 +1277,16 @@ export function parseHermesCliArgs(argv: string[]): ParsedHermesCliArgs {
     }
     if (arg === "--json") {
       result.json = true;
+      continue;
+    }
+    if (arg === "-e" || arg === "--entry") {
+      const next = argv[++index];
+      if (!next) throw new Error(`Missing value for ${arg}.`);
+      result.target = next;
+      continue;
+    }
+    if (arg.startsWith("--entry=")) {
+      result.target = arg.slice("--entry=".length);
       continue;
     }
     if (arg === "--hermesc") {

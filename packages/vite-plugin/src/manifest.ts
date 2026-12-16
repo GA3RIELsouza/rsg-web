@@ -94,6 +94,106 @@ export function parseRsgManifest(content: string): ParsedRsgManifest {
   };
 }
 
+export interface DiscoveredRokuConfig {
+  filePath: string;
+  entryPoint?: string;
+  manifestEntries: Record<string, string>;
+}
+
+const ROKU_CONFIG_CANDIDATES = ["roku-config.ts", "roku-config.mts", "roku-config.js", "roku-config.mjs"] as const;
+
+function extractBracedBlock(source: string, keyName: string): string | null {
+  const keyMatch = new RegExp(`\\b${keyName}\\s*:\\s*\\{`).exec(source);
+  if (!keyMatch) {
+    return null;
+  }
+  const start = keyMatch.index + keyMatch[0].length - 1;
+  let depth = 0;
+  let inString: string | null = null;
+  let escaped = false;
+  for (let i = start; i < source.length; i++) {
+    const ch = source[i]!;
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === inString) {
+        inString = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      inString = ch;
+      continue;
+    }
+    if (ch === "{") {
+      depth++;
+    } else if (ch === "}") {
+      depth--;
+      if (depth === 0) {
+        return source.slice(start + 1, i);
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Lightweight static extractor for canonical RSG 2.0 `roku-config.ts` files (`app.entryPoint`
+ * and static string/number/boolean entries inside `app.manifestEntries`).
+ */
+export function discoverRokuConfig(cwd: string): DiscoveredRokuConfig | null {
+  const baseDir = path.resolve(cwd);
+  let configPath: string | null = null;
+  for (const name of ROKU_CONFIG_CANDIDATES) {
+    const candidate = path.join(baseDir, name);
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      configPath = candidate;
+      break;
+    }
+  }
+  if (!configPath) {
+    return null;
+  }
+
+  let content: string;
+  try {
+    content = fs.readFileSync(configPath, "utf8");
+  } catch {
+    return null;
+  }
+
+  // Strip line and block comments before lightweight key extraction (preserving URLs like `pkg:/` or `https://`).
+  const withoutComments = content
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1");
+
+  const entryMatch = withoutComments.match(/\bentryPoint\s*:\s*["']([^"']+)["']/);
+  const entryPoint = entryMatch?.[1]?.trim() || undefined;
+
+  const manifestEntries: Record<string, string> = {};
+  const manifestBlock = extractBracedBlock(withoutComments, "manifestEntries");
+  if (manifestBlock) {
+    const pairRe =
+      /(?:^|[,;\r\n])\s*(?:["']([^"']+)["']|([A-Za-z0-9_]+))\s*:\s*(?:"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)'|(\d+(?:\.\d+)?)|(true|false))(?=\s*(?:[,;\r\n}]|$))/gm;
+    let match: RegExpExecArray | null;
+    while ((match = pairRe.exec(manifestBlock)) !== null) {
+      const key = (match[1] ?? match[2] ?? "").trim();
+      const value = match[3] ?? match[4] ?? match[5] ?? match[6];
+      if (key && value !== undefined) {
+        manifestEntries[key] = value;
+      }
+    }
+  }
+
+  return {
+    filePath: configPath,
+    ...(entryPoint ? { entryPoint } : {}),
+    manifestEntries,
+  };
+}
+
 export function discoverRsgManifest(
   cwd: string,
   explicitManifestPath?: string | false
@@ -115,14 +215,26 @@ export function discoverRsgManifest(
   }
 
   const candidate = path.join(baseDir, "manifest");
-  if (!fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
-    return null;
+  if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+    const content = fs.readFileSync(candidate, "utf8");
+    return {
+      filePath: candidate,
+      manifest: parseRsgManifest(content),
+    };
   }
-  const content = fs.readFileSync(candidate, "utf8");
-  return {
-    filePath: candidate,
-    manifest: parseRsgManifest(content),
-  };
+
+  const rokuConfig = discoverRokuConfig(baseDir);
+  if (rokuConfig && Object.keys(rokuConfig.manifestEntries).length > 0) {
+    const serialized = Object.entries(rokuConfig.manifestEntries)
+      .map(([k, v]) => `${k}=${v}`)
+      .join("\n");
+    return {
+      filePath: rokuConfig.filePath,
+      manifest: parseRsgManifest(serialized),
+    };
+  }
+
+  return null;
 }
 
 function stripPkgPrefix(rawPath: string): string {

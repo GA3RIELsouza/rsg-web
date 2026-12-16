@@ -33,6 +33,8 @@ import {
   type FirmwareFetchOptions,
 } from "./firmwareFetch.js";
 import { createFontMeasureApiShim } from "./fontMeasure.js";
+import { installNativeBridgeOnRokuGlobal } from "./nativeBridge.js";
+import { installPkgFetchInterceptor } from "./pkgFetch.js";
 import {
   createSpeechShims,
   type SpeechLogEntry,
@@ -127,12 +129,15 @@ export interface RuntimeShimOptions {
    * `addEventListener`, string-only request bodies). Pass `false` to explicitly restore host `fetch`.
    */
   firmwareFetch?: boolean | FirmwareFetchOptions;
+  /** Base URL used when resolving `pkg:/...` fetch URLs (defaults to `""`, i.e. `/...`). */
+  pkgBaseUrl?: string;
   singletons?: Record<string, unknown>;
 }
 
 const DEFAULT_REGISTRY_PREFIX = "rsg-web:registry:";
 const memoryStorageByPrefix = new Map<string, Map<string, string>>();
 let activeRegistryPrefix = DEFAULT_REGISTRY_PREFIX;
+let activePkgBaseUrl = "";
 
 export const LOG_LEVEL = {
   TRACE: 0,
@@ -716,6 +721,9 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
   const features = options.features ?? {};
   const registryPrefix = options.registryPrefix ?? DEFAULT_REGISTRY_PREFIX;
   activeRegistryPrefix = registryPrefix;
+  if (typeof options.pkgBaseUrl === "string") {
+    activePkgBaseUrl = options.pkgBaseUrl;
+  }
   const registry = createRegistryShim(registryPrefix);
   const deviceInfo = createDeviceInfoShim(options.deviceInfo);
   activeDeviceInfo = deviceInfo;
@@ -839,6 +847,7 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
   };
 
   const rokuGlobal = (globalThis as unknown as { roku: Record<string, unknown> }).roku;
+  installNativeBridgeOnRokuGlobal(rokuGlobal);
   rokuGlobal.getRuntimeSingleton = getRuntimeSingleton;
   rokuGlobal.getRuntimeSingletonSync = getRuntimeSingletonSync;
   rokuGlobal.hasFeature = (key: string): boolean => Boolean(features[key]);
@@ -907,6 +916,11 @@ export function installRuntimeShims(options: RuntimeShimOptions = {}): void {
     },
     clearRegistry: () => clearRuntimeRegistry(),
   };
+
+  installPkgFetchInterceptor({
+    getFileSystem: () => activeFileSystem,
+    getPkgBaseUrl: () => activePkgBaseUrl,
+  });
 
   if (options.firmwareFetch === true) {
     installFirmwareFetch();

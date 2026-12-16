@@ -40,6 +40,7 @@ export {
   applyHudStateToMountOptions,
   captureHudState,
   DEFAULT_HMR_HUD_STATE_KEY,
+  mountRegisteredMainApp,
   mountRsgApp,
   mountRsgAppWithHmr,
   type HmrHotContext,
@@ -49,6 +50,14 @@ export {
   type MountRsgAppHmrOptions,
   type MountRsgAppOptions,
 } from "./bootstrap.js";
+export {
+  getDeclaredMainComponents,
+  getPrimaryDeclaredMainComponent,
+  hasRegisteredMainComponent,
+  resetNativeBridgeDeclarations,
+  type CapturedSetupApiObject,
+  type DeclaredMainComponentRecord,
+} from "./runtime/nativeBridge.js";
 export { parseRsgColor } from "./color.js";
 export {
   CHANNEL_STORE_TAGS,

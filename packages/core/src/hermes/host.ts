@@ -188,6 +188,17 @@ export function generateHeadlessHermesHostPrelude(
       preserveHermesSetImmediate = true;
     }
   }
+  if (
+    typeof g.HermesInternal === "object" &&
+    g.HermesInternal !== null &&
+    typeof g.HermesInternal.getCallStack !== "function"
+  ) {
+    try {
+      g.HermesInternal.getCallStack = function () {
+        return String((new Error()).stack || "");
+      };
+    } catch (_) {}
+  }
 
   if (__rsgConfig.strictGlobals) {
     for (var fi = 0; fi < __rsgConfig.forbiddenGlobals.length; fi++) {
@@ -202,7 +213,7 @@ export function generateHeadlessHermesHostPrelude(
     }
     maskMember(Array.prototype, "toSorted", "Array.prototype.toSorted");
     maskMember(Object, "groupBy", "Object.groupBy");
-    maskMember(Promise, "withResolvers", "Promise.withResolvers");
+    maskMember(g.Promise, "withResolvers", "Promise.withResolvers");
     maskMember(Error, "prepareStackTrace", "Error.prepareStackTrace");
   }
 
@@ -217,6 +228,8 @@ export function generateHeadlessHermesHostPrelude(
   var pendingPromises = [];
   var beacons = [];
   var declaredComponents = [];
+  var declaredComponentRecords = [];
+  var registeredSetupApi = null;
 
   function scheduleTimer(fn, delay, repeat, args) {
     var id = nextTimerId++;
@@ -255,7 +268,7 @@ export function generateHeadlessHermesHostPrelude(
 
   if (typeof g.queueMicrotask !== "function") {
     g.queueMicrotask = function (cb) {
-      Promise.resolve().then(cb);
+      g.Promise.resolve().then(cb);
     };
   }
 
@@ -526,6 +539,15 @@ export function generateHeadlessHermesHostPrelude(
     }
     var mocks = __rsgConfig.mockFetchResponses || {};
     var matched = mocks[url];
+    if (!matched && String(url).toLowerCase() === "pkg:/manifest") {
+      var mEntries = __rsgConfig.manifest || {};
+      var mLines = Object.keys(mEntries).map(function (k) { return k + "=" + String(mEntries[k]); });
+      matched = {
+        status: 200,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+        body: mLines.join("\\n")
+      };
+    }
     if (!matched) {
       var mKeys = Object.keys(mocks);
       for (var i = 0; i < mKeys.length; i++) {
@@ -534,6 +556,15 @@ export function generateHeadlessHermesHostPrelude(
           break;
         }
       }
+    }
+    if (!matched && String(url).toLowerCase() === "pkg:/manifest") {
+      var mEntries = __rsgConfig.manifest || {};
+      var mLines = Object.keys(mEntries).map(function (k) { return k + "=" + String(mEntries[k]); });
+      matched = {
+        status: 200,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+        body: mLines.join("\\n")
+      };
     }
     if (!matched) {
       return Promise.reject({
@@ -1106,11 +1137,38 @@ export function generateHeadlessHermesHostPrelude(
 
   var features = __rsgConfig.features || {};
   g.roku = {
-    AnchorManipulationEventApi: { setCreateAnchorHandler: function () {}, setDestroyAnchorHandler: function () {} },
+    AnchorManipulationEventApi: {
+      setCreateAnchorHandler: function () {},
+      setDestroyAnchorHandler: function () {},
+      onAnchorNodeBoolPropChange: function () {},
+      onAnchorNodeIntPropChange: function () {},
+      onAnchorNodeFloatPropChange: function () {},
+      onAnchorNodeStringPropChange: function () {},
+      onAnchorNodeNullPropChange: function () {},
+      onAnchorNodeArrayPropChange: function () {},
+      onAnchorNodeObjectPropChange: function () {}
+    },
     AudioGuideHostFunc: function () { return singletons.AudioGuide; },
     CecState: { Active: 0, Inactive: 1, Unknown: 2 },
     ComponentDeclarationApi: {
-      declareComponent: function (name) { declaredComponents.push(String(name)); },
+      declareComponent: function (nameRef, extendsRef, libraryNameRef) {
+        var resolvedName = resolveInternedString(nameRef);
+        var resolvedExtends = extendsRef !== undefined ? resolveInternedString(extendsRef) : "Group";
+        var resolvedLib = libraryNameRef !== undefined ? resolveInternedString(libraryNameRef) : undefined;
+        declaredComponents.push(resolvedName);
+        declaredComponentRecords.push({
+          nameRef: nameRef,
+          name: resolvedName,
+          extendsName: resolvedExtends,
+          libraryName: resolvedLib
+        });
+      },
+      addStringField: function () {},
+      addIntField: function () {},
+      addFloatField: function () {},
+      addBooleanField: function () {},
+      addArrayField: function () {},
+      addObjectField: function () {},
       commit: function () { runTransactionCommit(); }
     },
     DSAHostFunc: function () { return {}; },
@@ -1121,7 +1179,11 @@ export function generateHeadlessHermesHostPrelude(
     LogLevel: { TRACE: 0, DEBUG: 1, INFO: 2, WARN: 3, ERROR: 4, FATAL: 5 },
     MemoryLevel: { LOW: 0, NORMAL: 1, CRITICAL: 2 },
     RSAHostFunc: function () { return {}; },
-    Setup: { initApiObject: function () {} },
+    Setup: {
+      initApiObject: function (apiObj) {
+        registeredSetupApi = apiObj || null;
+      }
+    },
     StructuredDataApi: StructuredDataApi,
     TextToSpeechHostFunc: function () { return singletons.TextToSpeech; },
     TmErrorReason: { UNKNOWN: 0 },
@@ -1280,6 +1342,38 @@ export function generateHeadlessHermesHostPrelude(
       launchParams: Object.assign({}, __rsgConfig.launchParams),
       flushTimers: flushTimers,
       commitTransaction: runTransactionCommit,
+      mountDeclaredComponents: function () {
+        if (
+          !registeredSetupApi ||
+          !registeredSetupApi.anchorNode ||
+          typeof registeredSetupApi.anchorNode.createAnchorNode !== "function" ||
+          declaredComponentRecords.length === 0
+        ) {
+          return false;
+        }
+        if (countNodes(rootAnchorNode) > 1) {
+          return false;
+        }
+        var primary = null;
+        for (var i = 0; i < declaredComponentRecords.length; i++) {
+          if (!declaredComponentRecords[i].libraryName) {
+            primary = declaredComponentRecords[i];
+            break;
+          }
+        }
+        if (!primary) {
+          primary = declaredComponentRecords[0];
+        }
+        try {
+          registeredSetupApi.anchorNode.createAnchorNode(primary.nameRef, rootAnchorRef);
+          runTransactionCommit();
+          return true;
+        } catch (err) {
+          var msg = err && err.stack ? String(err.stack) : String(err);
+          errors.push(msg);
+          return false;
+        }
+      },
       recordError: function (err) {
         var msg = err && err.stack ? String(err.stack) : String(err);
         errors.push(msg);

@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-16
+
+### Added
+
+- **@rsg-web/core**
+  - Added clean-room native bridge shims (`runtime/nativeBridge.ts`) installing `Transaction`, `InternStringApi`, `TreeManipulationApi`, `StructuredDataApi`, `AnchorManipulationEventApi`, `ComponentDeclarationApi`, and `Setup` on `globalThis.roku` so canonical RSG 2.0 `src/index.ts` apps calling `main(() => registerAnchorNode(...) / declareTsComponent(...))` boot cleanly in browser preview without crashing on `Transaction.setErrorCallback`.
+  - Added `mountRegisteredMainApp()`, `hasRegisteredMainComponent()`, `getDeclaredMainComponents()`, and `getPrimaryDeclaredMainComponent()` to mount components registered via `main(...)` directly onto `DomTreeHost` with Dev HUD, Error Overlay, and HMR disposal.
+  - Extended `resolvePreviewEntryComponent()` to also adapt named `{ FooDescription, Foo }` `declareTsComponent` module export pairs.
+  - Added idempotent `pkg:/` `fetch` interception (`runtime/pkgFetch.ts`) serving virtual `FileSystem` files (including synthesized `pkg:/manifest`) and rewriting other `pkg:/...` URLs to `pkgBaseUrl` while preserving `globalThis` receiver binding on native `window.fetch`.
+- **@rsg-web/vite-plugin**
+  - Added `discoverRokuConfig()` to auto-discover `app.entryPoint` and static `app.manifestEntries` from canonical `roku-config.ts` files (falling back to `src/index.ts` / `src/main.ts` / `index.ts` alongside `.tsx`/`.jsx` entries).
+  - Added `resolveWildcardRsgImage()` in `rsgWebPlugin` so Roku resolution-wildcard image imports (`import { uri } from "./images/foo-*.webp"` and `*.9.png`) resolve to `-fhd` / `-hd` assets and export `{ uri, dimensions }` across both Vite browser preview and `rsg-web hermes`.
+  - Added `@roku-sdk/tooling` bundled `hermesc` auto-discovery in `findHermescBinary()` so `rsg-web hermes check` locates the HBC v96 compiler automatically when `@roku-sdk/tooling` is installed.
+  - Added `-e` / `--entry` flag support to `rsg-web hermes check` and `run` alongside positional `[entry-or-bundle]`.
+
+### Fixed
+
+- **@rsg-web/core**
+  - Fixed `generateHeadlessHermesHostPrelude()` to resolve interned string refs in `ComponentDeclarationApi.declareComponent`, implement `add*Field` and `AnchorManipulationEventApi` callbacks, capture `Setup.initApiObject`, expose `mountDeclaredComponents()`, serve `fetch("pkg:/manifest")`, polyfill `HermesInternal.getCallStack` when absent on desktop Hermes, and avoid undeclared `Promise` warnings.
+- **@rsg-web/vite-plugin**
+  - Fixed `bundleRsgForHermes()` to resolve transitive `@roku-sdk/common` / `@roku-sdk/interfaces` / `@roku-sdk/solid` imports through Vite's ESM resolver anchored at `@roku-sdk/solid` / `@roku-sdk/rsg-ts` so strict pnpm projects that do not list `@roku-sdk/common` directly bundle cleanly without CJS/ESM singleton duplication.
+  - Fixed `bundleRsgForHermes()` to force production `resolve.conditions` (`["production", "import", "module", "default"]`) so `NODE_ENV=development` does not pull in `@roku-sdk/solid`'s firmware-only `dev-wrappers` (`HermesInternal.getCallStack()`) on desktop Hermes 0.12.0, and avoided resetting `stringInterner` before `mountDeclaredComponents()` on `main()`-based `.tsx` entries.
+
 ## [0.1.2] - 2026-12-14
 
 ### Fixed
@@ -151,7 +174,8 @@ Initial public preview release covering Phases 0–21 targeting `@roku-sdk/*` `2
   - Added interactive `?scene=grid` (`@roku-sdk/flex-grid` with clipping, smooth scroll, and zoom-focus `gridEngineScaleTween`) and `?scene=slideshow` (`@roku-sdk/slideshow` with `DefaultChevrons` and `DefaultDotIndicator`) routes, expanded `?scene=showcase` with Phase 4 primitive panels, and extended Playwright 1920×1080 visual regression tests (5 specs, 9 golden snapshots).
   - GitHub Actions CI (`.github/workflows/ci.yml`) and tag-triggered npm release workflow (`.github/workflows/release.yml`).
 
-[Unreleased]: https://github.com/GA3RIELsouza/rsg-web/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/GA3RIELsouza/rsg-web/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/GA3RIELsouza/rsg-web/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/GA3RIELsouza/rsg-web/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/GA3RIELsouza/rsg-web/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/GA3RIELsouza/rsg-web/releases/tag/v0.1.0

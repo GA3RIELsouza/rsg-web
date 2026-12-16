@@ -1,6 +1,6 @@
 {
   "name": "@rsg-web/vite-plugin",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Vite plugin for compiling RSG 2.0 SolidJS universal JSX applications for browser preview",
   "license": "MIT",
   "type": "module",

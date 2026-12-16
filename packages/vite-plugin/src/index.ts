@@ -132,11 +132,13 @@ export {
   type ScaffoldRsgProjectResult,
 } from "./init.js";
 export {
+  discoverRokuConfig,
   discoverRsgManifest,
   inferIconContentType,
   parseRsgManifest,
   readManifestIcon,
   resolveManifestIconPath,
+  type DiscoveredRokuConfig,
   type DiscoveredRsgManifest,
   type LoadedManifestIcon,
   type ManifestResolution,
@@ -245,6 +247,9 @@ const DEFAULT_OPTIMIZE_EXCLUDE = [
   "@roku-sdk/text-layout",
   "@roku-sdk/flex-grid",
   "@roku-sdk/slideshow",
+  "@roku-sdk/native",
+  "@roku-sdk/ads",
+  "@roku-sdk/compat",
 ];
 
 const DEFAULT_DEDUPE = [
@@ -253,6 +258,9 @@ const DEFAULT_DEDUPE = [
   "@roku-sdk/solid",
   "@roku-sdk/common",
   "@roku-sdk/interfaces",
+  "@roku-sdk/rsg-ts",
+  "@roku-sdk/ts-core",
+  "@roku-sdk/native",
 ];
 
 function stripQuery(id: string): string {
@@ -350,6 +358,55 @@ function readWebpDimensions(buf: Buffer): { width: number; height: number } | nu
     const height = ((bits >> 14) & 0x3fff) + 1;
     return { width, height };
   }
+  return null;
+}
+
+function escapeRegexChars(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Resolves RSG 2.0 resolution-wildcard image imports such as `./images/sc-logo-*.webp`
+ * or `../images/focus-highlight-*.9.png` to the best matching concrete asset file.
+ */
+export function resolveWildcardRsgImage(
+  patternPath: string,
+  preferredResolution: "720p" | "1080p" = "1080p"
+): string | null {
+  const dir = path.dirname(patternPath);
+  const base = path.basename(patternPath);
+  if (!base.includes("*") || !fs.existsSync(dir)) {
+    return null;
+  }
+
+  const order =
+    preferredResolution === "720p"
+      ? ["hd", "fhd", "sd", "uhd"]
+      : ["fhd", "hd", "sd", "uhd"];
+
+  for (const suffix of order) {
+    const candidate = path.join(dir, base.replace(/\*/g, suffix));
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      return candidate;
+    }
+  }
+
+  const parts = base.split("*").map(escapeRegexChars);
+  const matcher = new RegExp(`^${parts.join(".+")}$`, "i");
+  try {
+    const entries = fs.readdirSync(dir).sort();
+    for (const entry of entries) {
+      if (matcher.test(entry)) {
+        const candidate = path.join(dir, entry);
+        if (fs.statSync(candidate).isFile()) {
+          return candidate;
+        }
+      }
+    }
+  } catch {
+    return null;
+  }
+
   return null;
 }
 
@@ -588,10 +645,21 @@ export function rsgWebPlugin(options: RsgWebPluginOptions = {}): Plugin {
         targetSource = path.resolve(baseDir, relPath);
       }
 
-      // Wrap bare image imports into RSG's `{ uri, dimensions }` contract unless a query like `?url` is present.
+      // Wrap bare image imports (including RSG resolution wildcards like `foo-*.webp` and `foo-*.9.png`)
+      // into RSG's `{ uri, dimensions }` contract unless a query like `?url` is present.
       if (!targetSource.includes("?") && RSG_IMAGE_EXT_RE.test(targetSource)) {
         let resolvedPath: string | null = null;
-        if (path.isAbsolute(targetSource)) {
+        if (targetSource.includes("*")) {
+          const patternPath = path.isAbsolute(targetSource)
+            ? targetSource
+            : importer
+              ? path.resolve(path.dirname(stripQuery(importer)), targetSource)
+              : path.resolve(resolvedConfig?.root ?? process.cwd(), targetSource);
+          const prefRes =
+            (discoveredManifest ?? resolveCurrentManifest())?.manifest.preferredResolution ??
+            "1080p";
+          resolvedPath = resolveWildcardRsgImage(patternPath, prefRes);
+        } else if (path.isAbsolute(targetSource)) {
           resolvedPath = targetSource;
         } else if (typeof this?.resolve === "function") {
           const resolved = await this.resolve(targetSource, importer, {
